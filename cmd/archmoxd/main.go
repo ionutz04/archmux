@@ -261,11 +261,12 @@ func buildServer(ctx context.Context, cfg *config.Config, st store.Store, log *s
 	if svc := clusterMod.Service(); svc != nil {
 		srv.Forward = svc.Forward
 	}
-	// /cluster/resources: live rows for local guests and storages, then
+	// /cluster/resources: live rows for local guests, storages and networks, then
 	// the other members' rows; /cluster/tasks: the other members' tasks.
 	// The cluster node exists only after Init, so it is looked up per call.
 	sysMod.AddResourceSource(storageResources(cfg.Node.Name, storageMod.Local()))
 	sysMod.AddResourceSource(guestResources(st, cfg.Node.Name, vmMod.Driver(), ctMod.Driver()))
+	sysMod.AddResourceSource(networkMod.Resources)
 	sysMod.SetClusterResourceSource(func(ctx context.Context, p auth.Principal) ([]api.Resource, error) {
 		if n := clusterMod.Node(); n != nil {
 			return n.RemoteResources(ctx, p)

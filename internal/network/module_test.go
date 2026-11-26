@@ -504,3 +504,22 @@ func TestReconciler(t *testing.T) {
 		}
 	}
 }
+
+func TestResourcesListOnlyManagedNetworksWithLiveStatus(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if rows, err := e.m.Resources(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("nothing managed yet: %+v %v", rows, err)
+	}
+	n, _ := e.lv.GetNetwork(ctx, "default")
+	if _, err := e.m.RegisterLibvirt(ctx, "default", n.InactiveXML); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.m.Resources(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows: %+v %v", rows, err)
+	}
+	if r := rows[0]; r.ID != "network/n1/default" || r.Type != "network" || r.Name != "default" || r.Node != "n1" || r.Status != "active" {
+		t.Fatalf("row: %+v", r)
+	}
+}
