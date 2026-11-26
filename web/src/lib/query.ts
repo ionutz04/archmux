@@ -5,7 +5,7 @@ import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { useCallback } from "react";
 import { ApiError } from "../api/client";
-import { useTasks } from "../components/tasks/TaskContext";
+import { useTasks, type TaskEndCallback } from "../components/tasks/TaskContext";
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -56,6 +56,8 @@ export interface ActionOptions {
   openTask?: boolean;
   /** Extra success callback. */
   onDone?: (data: unknown) => void;
+  /** For task responses: called when the task ended and views were refreshed. */
+  onTaskEnd?: TaskEndCallback;
 }
 
 /**
@@ -65,16 +67,16 @@ export interface ActionOptions {
 export function useActionCallbacks(opts: ActionOptions = {}) {
   const qc = useQueryClient();
   const tasks = useTasks();
-  const { invalidate, success, openTask, onDone } = opts;
+  const { invalidate, success, openTask, onDone, onTaskEnd } = opts;
   const onSuccess = useCallback(
     (data: unknown) => {
       const upid = (data as { upid?: string } | undefined)?.upid;
-      if (upid) tasks.started(upid, { open: openTask });
+      if (upid) tasks.started(upid, { open: openTask, onEnd: onTaskEnd });
       else if (success) notifications.show({ color: "teal", message: success });
       void invalidatePaths(qc, [...(invalidate ?? []), "/cluster/resources"]);
       onDone?.(data);
     },
-    [qc, tasks, invalidate, success, openTask, onDone],
+    [qc, tasks, invalidate, success, openTask, onDone, onTaskEnd],
   );
   const onError = useCallback((err: unknown) => notifyError(err), []);
   return { onSuccess, onError };
