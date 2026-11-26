@@ -20,3 +20,9 @@ cluster:
     tags: [tag:archmox]
 libvirt:
   backup_dir: /var/lib/archmox-dev/backup/libvirt-xml
+auth:
+  tailscale:
+    users:                       # DECISIONS.md 4: the only Administrator; no autocreate
+      - login: ionutz.jr@gmail.com
+        roles: [Administrator]
+        path: /

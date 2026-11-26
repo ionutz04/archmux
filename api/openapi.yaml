@@ -394,6 +394,59 @@ paths:
                 - { type: object, properties: { delete: { type: boolean } } }
       responses: { "200": { $ref: "#/components/responses/Updated" } }
 
+  /pools:
+    get:
+      tags: [access]
+      operationId: listPools
+      x-archmox-perm: { path: "", privs: [], note: "only pools with Pool.Audit on /pool/{poolid}" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Pool" } } } } } }
+    post:
+      tags: [access]
+      operationId: createPool
+      x-archmox-perm: { path: "/pool/{body.poolid}", privs: [Pool.Allocate], note: "members also need VM.Allocate on /vms/{vmid} and Datastore.Allocate on /storage/{id}" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Pool" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Pool" } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /pools/{poolid}:
+    parameters: [ { name: poolid, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [access]
+      operationId: getPool
+      x-archmox-perm: { path: "/pool/{poolid}", privs: [Pool.Audit] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Pool" } } } } }
+    put:
+      tags: [access]
+      operationId: updatePool
+      summary: Set the comment; add the listed vms/storage (or remove them with delete=true).
+      x-archmox-perm: { path: "/pool/{poolid}", privs: [Pool.Allocate], note: "members also need VM.Allocate / Datastore.Allocate" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comment: { type: string }
+                vms: { type: array, items: { type: integer } }
+                storage: { type: array, items: { type: string } }
+                delete: { type: boolean }
+                digest: { type: string }
+      responses: { "200": { $ref: "#/components/responses/Updated" }, "409": { $ref: "#/components/responses/Error" } }
+    delete:
+      tags: [access]
+      operationId: deletePool
+      x-archmox-perm: { path: "/pool/{poolid}", privs: [Pool.Allocate], note: "the pool must be empty (409 otherwise)" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "204": { description: deleted } }
+
   # ------------------------------------------------------------------ cluster
   /cluster/status:
     get:
@@ -1884,6 +1937,7 @@ components:
         vms: { type: array, items: { $ref: "#/components/schemas/VMConfig" } }
         cts: { type: array, items: { $ref: "#/components/schemas/CTConfig" } }
         backup_jobs: { type: array, items: { $ref: "#/components/schemas/BackupJob" } }
+        pools: { type: array, items: { $ref: "#/components/schemas/Pool" } }
     ApplyResult:
       type: object
       properties:
@@ -2436,6 +2490,17 @@ components:
         roleid: { type: string }
         propagate: { type: boolean, default: true }
         managed_by: { type: string, readOnly: true }
+    Pool:
+      type: object
+      required: [poolid]
+      description: ACL entries on /pool/{poolid} also apply to the member guests (/vms/{vmid}) and storages (/storage/{id}). A guest is in at most one pool.
+      properties:
+        poolid: { type: string }
+        comment: { type: string }
+        vms: { type: array, items: { type: integer } }
+        storage: { type: array, items: { type: string } }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
     APIToken:
       type: object
       properties:
