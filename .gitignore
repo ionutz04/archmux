@@ -29,3 +29,8 @@ coverage.*
 # python
 __pycache__/
 *.pyc
+
+# Ansible secrets (vault files) and agent worktrees
+secrets.yml
+**/secrets.yml
+.claude/
