@@ -608,10 +608,13 @@ func TestNodeScopedReimport(t *testing.T) {
 	tc.accept(n1, n2)
 	tc.waitMembers(n2, 2)
 	s1 := n1.node.Store()
+	// n2 re-imports its node-scoped keys after it joined; membership can
+	// converge before those writes reach n1 (flaky under -count=25).
 	for _, k := range []string{store.KeyVM(300), store.KeyNetwork("n2", "br0"), store.KeyStorage("only-n2"), store.KeyVMIDIndex(300)} {
-		if _, err := s1.Get(ctx, k); err != nil {
-			t.Fatalf("%s not re-imported: %v", k, err)
-		}
+		waitFor(t, k+" re-imported on n1", 10*time.Second, func() bool {
+			_, err := s1.Get(ctx, k)
+			return err == nil
+		})
 	}
 	if e, err := s1.Get(ctx, store.KeyStorage("shared")); err != nil || !strings.Contains(string(e.Value), `"from":"n1"`) {
 		t.Fatalf("cluster-wide storage must come from the cluster: %s %v", e.Value, err)
