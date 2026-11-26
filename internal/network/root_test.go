@@ -345,4 +345,18 @@ func TestRootListReadOnly(t *testing.T) {
 	if got["enp86s0"].Type != api.NetPhysical || got["default"].Type != api.NetLibvirt || got["sportradar"].Type != api.NetLibvirt {
 		t.Fatalf("missing entries: %v", got)
 	}
+	// Validation only (never applied): the uplink cannot be enslaved
+	// without takeover; the refusal names its NM connection.
+	e := &env{t: t, srv: srv}
+	req := map[string]any{"id": "amxtbr9", "type": "bridge", "bridge_ports": []string{"enp86s0"}}
+	if c := e.call("POST", "/nodes/n1/network", req, nil); c != 422 {
+		t.Fatalf("uplink port accepted: %d", c)
+	}
+	var after []api.NetworkConfig
+	rcall(t, srv, "GET", "/nodes/n1/network", nil, &after)
+	for _, n := range after {
+		if n.ID == "amxtbr9" {
+			t.Fatal("refused bridge was stored")
+		}
+	}
 }

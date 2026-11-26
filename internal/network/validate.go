@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"regexp"
@@ -42,6 +43,15 @@ type hostValidator struct {
 	// foreignVLANParentNeedsTakeover is set for networkd: a VLAN on a NIC
 	// archmox does not own needs a .network file matching that NIC.
 	foreignVLANParentNeedsTakeover bool
+	// foreignConn returns the name of a user connection (not archmox, not
+	// NM-generated) active on an interface; enslaving it needs takeover.
+	foreignConn func(iface string) string
+}
+
+// foreignConnChecker is implemented by backends that know about
+// connections owned by others (NetworkManager).
+type foreignConnChecker interface {
+	ForeignConnection(ctx context.Context, iface string) string
 }
 
 func newHostValidator(h *HostInfo, owned map[string]bool, all map[string]api.NetworkConfig) *hostValidator {
@@ -192,6 +202,11 @@ func (v *hostValidator) checkPort(owner, p string, takeover bool) string {
 	}
 	if l.Master != "" && l.Master != owner {
 		return fmt.Sprintf("%s is already enslaved to %s", p, l.Master)
+	}
+	if v.foreignConn != nil && !takeover {
+		if id := v.foreignConn(p); id != "" {
+			return fmt.Sprintf("%s is configured by connection %q; enslaving it needs takeover: true", p, id)
+		}
 	}
 	if v.defaultRoute[p] && !takeover {
 		return fmt.Sprintf("%s carries the default route (host uplink); enslaving it needs takeover: true", p)

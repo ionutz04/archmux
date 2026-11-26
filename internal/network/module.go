@@ -436,8 +436,13 @@ func (m *Module) createHost(ctx context.Context, c api.NetworkConfig, takeover b
 
 func (m *Module) validator(st *netState, all map[string]api.NetworkConfig) *hostValidator {
 	v := newHostValidator(m.host, st.appliedHost(), all)
-	if b, err := m.hostBackend(context.Background()); err == nil && b.Name() == "networkd" {
-		v.foreignVLANParentNeedsTakeover = true
+	if b, err := m.hostBackend(context.Background()); err == nil {
+		if b.Name() == "networkd" {
+			v.foreignVLANParentNeedsTakeover = true
+		}
+		if fc, ok := b.(foreignConnChecker); ok {
+			v.foreignConn = func(iface string) string { return fc.ForeignConnection(context.Background(), iface) }
+		}
 	}
 	return v
 }

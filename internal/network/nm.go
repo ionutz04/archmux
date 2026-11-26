@@ -210,6 +210,56 @@ func (c *nmClient) device(ctx context.Context, iface string) (path dbus.ObjectPa
 	return "", 0, 0, false
 }
 
+// NM_SETTINGS_CONNECTION_FLAG_EXTERNAL: in-memory connections NM generates
+// to reflect externally configured devices are not "foreign" user
+// connections. (Auto-default "Wired connection N" profiles are only
+// NM_GENERATED and do count: they carry the uplink.)
+const nmConnFlagExternal = 0x8
+
+// foreignConnection returns the id of a non-archmox, user-defined NM
+// connection active on iface ("" if none).
+func (c *nmClient) foreignConnection(ctx context.Context, iface string) string {
+	dev, _, _, ok := c.device(ctx, iface)
+	if !ok {
+		return ""
+	}
+	v, err := c.prop(ctx, dev, nmDeviceIf+".ActiveConnection")
+	if err != nil {
+		return ""
+	}
+	ac, _ := v.Value().(dbus.ObjectPath)
+	if ac == "" || ac == "/" {
+		return ""
+	}
+	cv, err := c.prop(ctx, ac, "org.freedesktop.NetworkManager.Connection.Active.Connection")
+	if err != nil {
+		return ""
+	}
+	conn, _ := cv.Value().(dbus.ObjectPath)
+	if conn == "" || conn == "/" {
+		return ""
+	}
+	if fv, err := c.prop(ctx, conn, nmConnIf+".Flags"); err == nil {
+		if f, ok := fv.Value().(uint32); ok && f&nmConnFlagExternal != 0 {
+			return ""
+		}
+	}
+	var s nmSettings
+	if err := c.call(ctx, conn, nmConnIf+".GetSettings", []any{&s}); err != nil {
+		return ""
+	}
+	id := vstr(s, "connection", "id")
+	if strings.HasPrefix(id, ConnPrefix) {
+		return ""
+	}
+	return id
+}
+
+// ForeignConnection implements foreignConnChecker for the validator.
+func (b *NMBackend) ForeignConnection(ctx context.Context, iface string) string {
+	return b.nm.foreignConnection(ctx, iface)
+}
+
 func (c *nmClient) checkpointCreate(ctx context.Context, devs []dbus.ObjectPath, timeout time.Duration) (dbus.ObjectPath, error) {
 	var cp dbus.ObjectPath
 	err := c.call(ctx, nmPath, nmIface+".CheckpointCreate", []any{&cp}, devs, uint32(timeout/time.Second), uint32(nmCheckpointDeleteNew))
