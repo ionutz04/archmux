@@ -419,6 +419,16 @@ func TestHostShellWebSocket(t *testing.T) {
 	if _, resp, err := websocket.Dial(ctx, wsURL+ticket, nil); err == nil || resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("ticket reused: %v %v", resp, err)
 	}
+	// Behind the proxy the daemon's Host is "archmoxd" while a browser's
+	// Origin is the serve URL (here with a non-default port). Origin is
+	// checked by the authenticator, so the upgrade itself must not refuse
+	// the mismatch.
+	ticket, _ = post()
+	c2, _, err := websocket.Dial(ctx, wsURL+ticket, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://omarchyhq.tailf118d9.ts.net:8006"}}})
+	if err != nil {
+		t.Fatalf("browser origin refused by the upgrade: %v", err)
+	}
+	c2.Close(websocket.StatusNormalClosure, "")
 }
 
 func (l *testLog) Progress(float64) {}
