@@ -524,6 +524,37 @@ type FirewallOptions struct {
 	Digest    string `json:"digest,omitempty"`
 }
 
+// FirewallGroup is a security group (cluster level). Rules of type "group"
+// reference it by name in their Action.
+type FirewallGroup struct {
+	Group   string         `json:"group"`
+	Comment string         `json:"comment,omitempty"`
+	Rules   []FirewallRule `json:"rules,omitempty"` // read-only in listings; edited via .../groups/{group}
+	Digest  string         `json:"digest,omitempty"`
+}
+
+// FirewallIPSet is a named set of addresses (cluster level), referenced in
+// rule source/dest as "+<name>".
+type FirewallIPSet struct {
+	Name    string       `json:"name"`
+	Comment string       `json:"comment,omitempty"`
+	Entries []IPSetEntry `json:"entries,omitempty"` // read-only in listings; edited via .../ipset/{name}
+	Digest  string       `json:"digest,omitempty"`
+}
+
+type IPSetEntry struct {
+	CIDR    string `json:"cidr"`              // address or CIDR, IPv4 or IPv6
+	NoMatch bool   `json:"nomatch,omitempty"` // exclude this range from the set
+	Comment string `json:"comment,omitempty"`
+}
+
+// FirewallRuleset is the compiled nftables script of a node (read-only).
+type FirewallRuleset struct {
+	Enabled bool   `json:"enabled"` // archmox.yaml firewall.enabled and the cluster option
+	Loaded  bool   `json:"loaded"`  // the archmox tables are currently present
+	Script  string `json:"script"`
+}
+
 // ---------------------------------------------------------------- Nodes & cluster
 
 type NodeState string

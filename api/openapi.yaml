@@ -1583,10 +1583,36 @@ paths:
     post: { tags: [firewall], operationId: addClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /cluster/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateClusterFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /cluster/firewall/macros:
     get: { tags: [firewall], operationId: listFWMacros, x-archmox-perm: { path: "", privs: [] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { macro: { type: string }, descr: { type: string } } } } } } } } }
+  /cluster/firewall/groups:
+    get: { tags: [firewall], operationId: listFWGroups, summary: "Security groups with their rules.", x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FirewallGroup" } } } } } } }
+    post: { tags: [firewall], operationId: createFWGroup, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallGroup" } } } }, responses: { "204": { description: created }, "409": { $ref: "#/components/responses/Error" } } }
+  /cluster/firewall/groups/{group}:
+    parameters: [ { name: group, in: path, required: true, schema: { type: string } } ]
+    get: { tags: [firewall], operationId: listFWGroupRules, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { $ref: "#/components/responses/FWRules" } } }
+    post: { tags: [firewall], operationId: addFWGroupRule, summary: "Add a rule at position 0 (groups cannot nest).", x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
+    delete: { tags: [firewall], operationId: deleteFWGroup, summary: "Refused (409) while a rule references the group.", x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted }, "409": { $ref: "#/components/responses/Error" } } }
+  /cluster/firewall/groups/{group}/{pos}:
+    parameters: [ { name: group, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/pos" } ]
+    put: { tags: [firewall], operationId: updateFWGroupRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, parameters: [ { $ref: "#/components/parameters/moveto" } ], requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    delete: { tags: [firewall], operationId: deleteFWGroupRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
+  /cluster/firewall/ipset:
+    get: { tags: [firewall], operationId: listFWIPSets, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FirewallIPSet" } } } } } } }
+    post: { tags: [firewall], operationId: createFWIPSet, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallIPSet" } } } }, responses: { "204": { description: created }, "409": { $ref: "#/components/responses/Error" } } }
+  /cluster/firewall/ipset/{name}:
+    parameters: [ { name: name, in: path, required: true, schema: { type: string } } ]
+    get: { tags: [firewall], operationId: listFWIPSetEntries, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/IPSetEntry" } } } } } } }
+    post: { tags: [firewall], operationId: addFWIPSetEntry, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/IPSetEntry" } } } }, responses: { "204": { description: added }, "409": { $ref: "#/components/responses/Error" } } }
+    delete: { tags: [firewall], operationId: deleteFWIPSet, summary: "Refused (409) while a rule references +name.", x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted }, "409": { $ref: "#/components/responses/Error" } } }
+  /cluster/firewall/ipset/{name}/{cidr}:
+    parameters: [ { name: name, in: path, required: true, schema: { type: string } }, { name: cidr, in: path, required: true, description: "URL-encoded (10.0.0.0%2F8)", schema: { type: string } } ]
+    delete: { tags: [firewall], operationId: deleteFWIPSetEntry, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
+  /nodes/{node}/firewall/ruleset:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get: { tags: [firewall], operationId: getFWRuleset, summary: "The compiled nftables script for this node (read-only).", x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallRuleset" } } } } } }
   /nodes/{node}/firewall/options:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     get: { tags: [firewall], operationId: getNodeFWOptions, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } } } }
@@ -1597,7 +1623,7 @@ paths:
     post: { tags: [firewall], operationId: addNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /nodes/{node}/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateNodeFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /nodes/{node}/firewall/log:
     parameters: [ { $ref: "#/components/parameters/node" } ]
@@ -1612,7 +1638,7 @@ paths:
     post: { tags: [firewall], operationId: addGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /nodes/{node}/{guesttype}/{vmid}/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/guesttype" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateGuestFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
 
   # ------------------------------------------------------------------ adopt
@@ -1763,6 +1789,7 @@ components:
     upid: { name: upid, in: path, required: true, schema: { type: string }, description: URL-encoded UPID }
     snapname: { name: snapname, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9_-]{0,39}$" } }
     pos: { name: pos, in: path, required: true, schema: { type: integer, minimum: 0 } }
+    moveto: { name: moveto, in: query, required: false, description: "move the rule to this position after updating it", schema: { type: integer, minimum: 0 } }
     guesttype: { name: guesttype, in: path, required: true, schema: { type: string, enum: [qemu, lxc] } }
     timeframe: { name: timeframe, in: query, required: true, schema: { type: string, enum: [hour, day, week, month, year] } }
     consoleTicket: { name: vncticket, in: query, required: true, schema: { type: string }, description: one-time console ticket }
@@ -2252,6 +2279,37 @@ components:
         policy_in: { type: string, enum: [ACCEPT, DROP, REJECT] }
         policy_out: { type: string, enum: [ACCEPT, DROP, REJECT] }
         digest: { type: string }
+
+    FirewallGroup:
+      type: object
+      required: [group]
+      properties:
+        group: { type: string, pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$" }
+        comment: { type: string }
+        rules: { type: array, items: { $ref: "#/components/schemas/FirewallRule" } }
+        digest: { type: string, readOnly: true }
+    FirewallIPSet:
+      type: object
+      required: [name]
+      description: Referenced in rule source/dest as "+name".
+      properties:
+        name: { type: string, pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$" }
+        comment: { type: string }
+        entries: { type: array, items: { $ref: "#/components/schemas/IPSetEntry" } }
+        digest: { type: string, readOnly: true }
+    IPSetEntry:
+      type: object
+      required: [cidr]
+      properties:
+        cidr: { type: string, description: "IPv4/IPv6 address or CIDR" }
+        nomatch: { type: boolean, description: "exclude this range" }
+        comment: { type: string }
+    FirewallRuleset:
+      type: object
+      properties:
+        enabled: { type: boolean, description: "archmox.yaml firewall.enabled AND the cluster option enable" }
+        loaded: { type: boolean, description: "the archmox nft tables are present" }
+        script: { type: string }
 
     # ---- nodes / cluster
     Node:
