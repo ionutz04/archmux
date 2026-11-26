@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"archmox.dev/archmox/internal/api"
@@ -234,6 +235,12 @@ func (m *Module) hDiff(r *server.Request) (any, error) {
 				diff += "\n" + bd
 			}
 		}
+	}
+	// JSON clients (the CLI sends Accept: application/json) get a JSON string.
+	if strings.Contains(r.HTTP.Header.Get("Accept"), "application/json") {
+		b, _ := json.Marshal(diff)
+		write(http.StatusOK, "application/json", string(b))
+		return nil, nil
 	}
 	write(http.StatusOK, "text/plain; charset=utf-8", diff)
 	return nil, nil

@@ -1541,7 +1541,7 @@ paths:
       x-archmox-perm: { path: "/network/{node}", privs: [Network.Audit] }
       x-archmox-owner: WP-net
       x-milestone: M4
-      responses: { "200": { description: unified diff text, content: { text/plain: { schema: { type: string } } } } }
+      responses: { "200": { description: "diff text (a JSON string when Accept is application/json)", content: { text/plain: { schema: { type: string } }, application/json: { schema: { type: string } } } } }
   /nodes/{node}/network/apply:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     post:
