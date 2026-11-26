@@ -134,9 +134,12 @@ changes: {description: ApplyChange list from the server, returned: state=present
 applied: {description: True when pending changes were applied and confirmed, returned: always, type: bool}
 """
 
+import time
+import uuid
+
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.archmox.platform.plugins.module_utils.archmox import (
-    ARGSPEC, apply_diff, drop_none, q, run,
+    ARGSPEC, ArchmoxError, apply_diff, drop_none, q, run,
 )
 
 FIELDS = ["type", "autostart", "comments", "bridge_ports", "vlan_aware", "stp", "slaves", "bond_mode",
@@ -151,12 +154,30 @@ def apply_pending(module, client, node, current):
     nets = client.get("/nodes/%s/network" % q(node)) or []
     if not any(n.get("pending") for n in nets):
         return False
-    __, res = client.request("POST", "/nodes/%s/network/apply" % q(node),
-                             {"timeout": module.params["confirm_timeout"]})
-    if res and res.get("upid"):
+    # The netapply task runs until the change is confirmed (or reverted at
+    # the deadline), so confirm first and wait for the task afterwards. The
+    # apply id is chosen here so a lost answer can still be confirmed.
+    apply_id = uuid.uuid4().hex[:16]
+    timeout = module.params["confirm_timeout"]
+    res = {}
+    try:
+        res = client.request("POST", "/nodes/%s/network/apply" % q(node),
+                             {"timeout": timeout, "apply_id": apply_id})[1] or {}
+    except ArchmoxError as e:
+        if e.status not in (0, 502, 503, 504):
+            raise
+    deadline = time.time() + max(5, timeout - 5)
+    while True:
+        try:
+            client.request("POST", "/nodes/%s/network/confirm" % q(node), {"apply_id": res.get("apply_id") or apply_id})
+            break
+        except ArchmoxError as e:
+            if e.status in (0, 502, 503, 504) and time.time() < deadline:
+                time.sleep(2)
+                continue
+            raise
+    if res.get("upid"):
         client.wait_task(res["upid"])
-    if res and res.get("apply_id"):
-        client.request("POST", "/nodes/%s/network/confirm" % q(node), {"apply_id": res["apply_id"]})
     return True
 
 

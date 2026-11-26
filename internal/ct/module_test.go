@@ -610,3 +610,15 @@ func TestConsoleTicketWSPathHasNoQuery(t *testing.T) {
 		t.Fatalf("ticket %+v", tk)
 	}
 }
+
+// archmox_ct (Ansible) creates with managed_by=ansible, like archmox_vm.
+func TestCreateKeepsClientManagedBy(t *testing.T) {
+	h := newHarness(t)
+	h.task("POST", "/nodes/n1/lxc", map[string]any{
+		"vmid": 9110, "hostname": "amxtest-ansct1", "ostemplate": "local:vztmpl/debian-13-default_amd64.tar.xz",
+		"rootfs": map[string]any{"volume": "local:1"}, "managed_by": "ansible",
+	})
+	if c := h.config(9110); c.ManagedBy != "ansible" {
+		t.Fatalf("managed_by = %q", c.ManagedBy)
+	}
+}

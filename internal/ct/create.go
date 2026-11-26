@@ -299,7 +299,10 @@ func (m *Module) prepareCreate(ctx context.Context, req createRequest, keys map[
 	if !c.Unprivileged && !a.isRoot {
 		return nil, api.Forbidden("privileged containers need root@pam")
 	}
-	if c.Lock != "" || c.ManagedBy != "" && c.ManagedBy != api.ManagedByConfig && c.ManagedBy != a.owner || c.Digest != "" {
+	// managed_by may be set by the client, as for VMs: the Ansible modules
+	// create guests with managed_by=ansible so apply/prune treats them as
+	// theirs. Refusing it made archmox_ct unable to create (found live).
+	if c.Lock != "" || c.Digest != "" {
 		return nil, api.BadRequest("lock and digest can't be set on create")
 	}
 	if a.owner != "" {

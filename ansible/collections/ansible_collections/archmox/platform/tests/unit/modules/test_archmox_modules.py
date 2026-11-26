@@ -146,6 +146,9 @@ def test_network_bridge_with_apply(run_module, daemon):
     first = run_module(archmox_network, **p)
     assert first["changed"] and first["applied"]
     assert not daemon.state.net_pending
+    # confirmed (the netapply task only ends after the confirm; waiting for
+    # it first let every apply auto-revert, found live)
+    assert daemon.state.net_confirmed == 1 and daemon.state.net_apply is None
     second = run_module(archmox_network, **p)
     assert not second["changed"]
     assert run_module(archmox_network, id="amxtbr0", state="absent")["changed"]

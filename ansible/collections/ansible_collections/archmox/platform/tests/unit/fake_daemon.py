@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 NODE = "n1"
 UPID = "UPID:n1:00000001:00000001:task:1:root@pam:"
+NET_UPID = "UPID:n1:00000002:00000002:netapply:network:root@pam:"
 
 
 def _eq(a, b):
@@ -75,6 +76,8 @@ class State(object):
         self.next_vmid = 100
         self.net_pending = False
         self.task_status = "ok"  # set to "error" to make tasks fail
+        self.net_apply = None    # apply_id awaiting confirmation
+        self.net_confirmed = 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -177,6 +180,10 @@ def _nodes(st, m, q, b):
 
 @route("GET", r"/nodes/[^/]+/tasks/.+/status")
 def _task_status(st, m, q, b):
+    if "netapply" in m.group(0):
+        # Like archmoxd: the netapply task runs until the apply is confirmed.
+        done = st.net_apply is None
+        return {"upid": NET_UPID, "status": "ok" if done else "running", "exitstatus": "OK" if done else ""}
     s = st.task_status
     return {"upid": UPID, "status": s, "exitstatus": "OK" if s == "ok" else "boom"}
 
@@ -443,11 +450,16 @@ def _del_net(st, m, q, b):
 @route("POST", "/nodes/[^/]+/network/apply")
 def _net_apply(st, m, q, b):
     st.net_pending = False
-    return {"apply_id": "ap1", "upid": UPID}
+    st.net_apply = (b or {}).get("apply_id") or "ap1"
+    return {"apply_id": st.net_apply, "upid": NET_UPID}
 
 
 @route("POST", "/nodes/[^/]+/network/confirm")
 def _net_confirm(st, m, q, b):
+    if st.net_apply is None or (b or {}).get("apply_id") != st.net_apply:
+        return (410, {"status": 410, "code": "not_found", "detail": "apply is not awaiting confirmation"})
+    st.net_apply = None
+    st.net_confirmed += 1
     return (204,)
 
 
