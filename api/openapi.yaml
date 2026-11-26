@@ -1210,7 +1210,6 @@ paths:
                 - type: object
                   required: [ostemplate]
                   properties:
-                    ostemplate: { type: string, examples: ["local:vztmpl/debian-13-default_amd64.tar.xz"] }
                     password: { type: string, format: password }
                     ssh_public_keys: { type: string }
                     start: { type: boolean }
@@ -2240,6 +2239,11 @@ components:
         tags: { type: array, items: { type: string } }
         ostype: { type: string }
         arch: { type: string, default: amd64 }
+        ostemplate:
+          type: string
+          writeOnly: true
+          examples: ["local:vztmpl/debian-13-default_amd64.tar.xz"]
+          description: "Template volume to create the container from. Create only (POST /nodes/{node}/lxc, or a `cts` entry of /apply for a CT that does not exist yet); never stored, ignored for existing containers."
         unprivileged: { type: boolean, default: true }
         features: { type: object, properties: { nesting: { type: boolean }, keyctl: { type: boolean }, fuse: { type: boolean }, mknod: { type: boolean }, mount: { type: string } } }
         cores: { type: integer }

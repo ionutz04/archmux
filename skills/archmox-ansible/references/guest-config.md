@@ -49,6 +49,7 @@ Rules:
 ```yaml
 config:
   hostname: ct01
+  ostemplate: local:vztmpl/debian-13-default_amd64.tar.xz   # create only; never stored, ignored afterwards
   description: ""
   tags: [infra]
   unprivileged: true             # default; privileged containers are discouraged
@@ -67,6 +68,8 @@ config:
   startup: {order: 3, up: 15}
   protection: false
 ```
+
+`ostemplate` is the only way to create a container declaratively: `archmox_apply` (and the `resources.cts` section of archmox.yaml) creates a missing CT from it (unprivileged only, no host bind mounts); `archmox_ct` also takes it as its own `ostemplate` option and can set a root password and SSH keys.
 
 Containers run as `archmox-ct@<vmid>.service`; the `lxc` and `lxcfs` packages must be installed (the archmox package depends on them). Templates come from `archmox_volume` with `content: vztmpl`.
 

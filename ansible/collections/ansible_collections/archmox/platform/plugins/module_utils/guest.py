@@ -75,7 +75,7 @@ class Guest(object):
             if self.p.get("import_from"):
                 body["import_from"] = self.p["import_from"]
         else:
-            body["ostemplate"] = self.p["ostemplate"]
+            body["ostemplate"] = self.ostemplate()
             for k in ("password", "ssh_public_keys"):
                 if self.p.get(k):
                     body[k] = self.p[k]
@@ -93,8 +93,14 @@ class Guest(object):
             nm = cfg.get(self.k["name_field"])
             self.vmid = self.find_vmid_by_name(nm) if nm else None
 
+    def ostemplate(self):
+        """Template of a container to create: the ostemplate option or config.ostemplate."""
+        return self.p.get("ostemplate") or (self.p.get("config") or {}).get("ostemplate")
+
     def reconcile(self, cfg):
         """Existing guest: server-side diff through /apply. Returns the ApplyChange or None."""
+        cfg = dict(cfg)
+        cfg.pop("ostemplate", None)  # create only; the server ignores it for existing containers
         owner = self.p.get("owner") or "ansible"
         res = self.c.apply({self.k["apply_key"]: [cfg]}, self.m.check_mode, owner=owner)
         changes = [c for c in res.get("changes", []) if c.get("kind") == self.k["kind"]]
@@ -154,13 +160,13 @@ class Guest(object):
         if existing is None:
             if state in ("stopped", "restarted"):
                 raise ArchmoxError(404, "not_found", "%s %s does not exist" % (self.k["kind"], self.vmid))
-            if self.t == "lxc" and not self.p.get("ostemplate"):
+            if self.t == "lxc" and not self.ostemplate():
                 raise ArchmoxError(400, "bad_request", "ostemplate is required to create a container")
             self.create(cfg)
             return self.exit()
 
         # existing guest: reconcile the config, then the power state
-        if len(cfg) > 2:  # more than vmid+node
+        if len([k for k in cfg if k != "ostemplate"]) > 2:  # more than vmid+node
             self.reconcile(cfg)
         status, st = self.status()
         pend = self.pending() if status in ("running", "paused") else []

@@ -34,7 +34,9 @@ options:
       - C(rootfs.volume) C("<storage>:<GiB>") allocates the root filesystem.
     type: dict
   ostemplate:
-    description: Template volid, for example C(local:vztmpl/debian-13-default_amd64.tar.xz). Required to create.
+    description:
+      - Template volid, for example C(local:vztmpl/debian-13-default_amd64.tar.xz). Required to create.
+      - C(config.ostemplate) (the CTConfig field) is accepted too. Ignored for an existing container.
     type: str
   password:
     description: Root password. Only applied at creation.

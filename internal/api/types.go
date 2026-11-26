@@ -271,13 +271,18 @@ type Snapshot struct {
 // ---------------------------------------------------------------- Containers
 
 type CTConfig struct {
-	VMID         VMID                   `json:"vmid"`
-	Hostname     string                 `json:"hostname"`
-	Node         string                 `json:"node"`
-	Description  string                 `json:"description,omitempty"`
-	Tags         []string               `json:"tags,omitempty"`
-	OSType       string                 `json:"ostype,omitempty"` // autodetected: debian|ubuntu|alpine|archlinux|fedora|...
-	Arch         string                 `json:"arch,omitempty"`   // amd64
+	VMID        VMID     `json:"vmid"`
+	Hostname    string   `json:"hostname"`
+	Node        string   `json:"node"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	OSType      string   `json:"ostype,omitempty"` // autodetected: debian|ubuntu|alpine|archlinux|fedora|...
+	Arch        string   `json:"arch,omitempty"`   // amd64
+	// OSTemplate is the template volume ("local:vztmpl/debian-13-default_amd64.tar.xz")
+	// a container is created from. Create only (POST /nodes/{node}/lxc, or an
+	// apply/Ansible entry for a CT that does not exist yet); never stored,
+	// ignored for existing containers.
+	OSTemplate   string                 `json:"ostemplate,omitempty"`
 	Unprivileged bool                   `json:"unprivileged"`
 	Features     CTFeatures             `json:"features"`
 	Cores        int                    `json:"cores,omitempty"`

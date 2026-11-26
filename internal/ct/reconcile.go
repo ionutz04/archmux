@@ -12,6 +12,7 @@ import (
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/apply"
+	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/tasks"
 )
 
@@ -20,12 +21,16 @@ import (
 // Scope: containers declared by VMID are updated in place (only the fields
 // present in the desired object are compared, as PUT config does) and,
 // with prune, containers whose managed_by equals the owner and that are
-// not listed are destroyed (they must be stopped). Creating containers
-// needs an ostemplate, which CTConfig does not carry, so a declared CT
-// that does not exist is reported as an error; create it with
-// POST /nodes/{node}/lxc (the Ansible module does this) and apply then
-// keeps it in shape.
+// not listed are destroyed (they must be stopped). A declared CT that
+// does not exist is created from its `ostemplate` (rootfs and storage
+// mount points as "<storage>:<GiB>", as for POST /nodes/{node}/lxc);
+// without one the plan fails. Apply creates only unprivileged containers
+// without host bind mounts (those need root@pam: use POST as root).
+// Password and SSH keys are not part of CTConfig: set them with the
+// Ansible module or POST.
 type reconciler struct{ m *Module }
+
+var _ apply.PermReconciler = (*reconciler)(nil)
 
 var _ apply.Reconciler = (*reconciler)(nil)
 
@@ -36,6 +41,9 @@ func (rc *reconciler) Order() int   { return apply.OrderGuests }
 type desiredCT struct {
 	VMID api.VMID
 	Body map[string]json.RawMessage
+	// Raw is the full desired object (create).
+	Raw  json.RawMessage
+	Conf api.CTConfig
 }
 
 func parseDesired(raw []json.RawMessage) ([]desiredCT, error) {
@@ -50,10 +58,10 @@ func parseDesired(raw []json.RawMessage) ([]desiredCT, error) {
 		}
 		var body map[string]json.RawMessage
 		_ = json.Unmarshal(r, &body)
-		for _, k := range []string{"vmid", "node", "lock", "digest", "unprivileged", "template", "rootfs"} {
+		for _, k := range []string{"vmid", "node", "lock", "digest", "unprivileged", "template", "rootfs", "ostemplate"} {
 			delete(body, k)
 		}
-		out = append(out, desiredCT{VMID: c.VMID, Body: body})
+		out = append(out, desiredCT{VMID: c.VMID, Body: body, Raw: r, Conf: c})
 	}
 	return out, nil
 }
@@ -63,7 +71,15 @@ func (rc *reconciler) planOne(ctx context.Context, d desiredCT, owner string) (a
 	ch := api.ApplyChange{Kind: "ct", ID: d.VMID.String(), Action: "noop"}
 	cur, _, err := rc.m.loadCT(ctx, d.VMID)
 	if api.IsCode(err, api.CodeNotFound) {
-		return ch, fmt.Errorf("ct %d does not exist: create it with POST /nodes/{node}/lxc (apply can't create containers: no ostemplate in CTConfig)", d.VMID)
+		if d.Conf.OSTemplate == "" {
+			return ch, fmt.Errorf("ct %d does not exist and has no ostemplate to create it from", d.VMID)
+		}
+		if d.Conf.Node != "" && d.Conf.Node != rc.m.node {
+			return ch, fmt.Errorf("ct %d: node %s is not this node (%s)", d.VMID, d.Conf.Node, rc.m.node)
+		}
+		ch.Action = apply.ActionCreate
+		ch.Fields = map[string]string{"ostemplate": d.Conf.OSTemplate, "rootfs": d.Conf.RootFS.Volume}
+		return ch, nil
 	}
 	if err != nil {
 		return ch, err
@@ -171,6 +187,15 @@ func (rc *reconciler) Apply(ctx context.Context, changes []api.ApplyChange, desi
 			continue
 		}
 		switch ch.Action {
+		case apply.ActionCreate:
+			d, ok := byID[ch.ID]
+			if !ok {
+				continue
+			}
+			if err := rc.create(ctx, d, owner, logf); err != nil {
+				return fmt.Errorf("ct %d: %w", d.VMID, err)
+			}
+			logf("ct %d created from %s", d.VMID, d.Conf.OSTemplate)
 		case "update":
 			d, ok := byID[ch.ID]
 			if !ok {
@@ -212,6 +237,61 @@ func (rc *reconciler) Apply(ctx context.Context, changes []api.ApplyChange, desi
 		}
 	}
 	return nil
+}
+
+// create runs a container create synchronously inside the apply task.
+// Permissions were checked at plan time (Perms); root-only features are
+// refused because the apply principal is not known here.
+func (rc *reconciler) create(ctx context.Context, d desiredCT, owner string, logf func(string, ...any)) error {
+	if err := rc.m.needStorage(); err != nil {
+		return err
+	}
+	var req createRequest
+	keys, err := decodeStrict(d.Raw, &req)
+	if err != nil {
+		return err
+	}
+	a := createAuth{check: func(string, ...auth.Priv) error { return nil }, owner: owner}
+	pc, err := rc.m.prepareCreate(ctx, req, keys, a)
+	if err != nil {
+		return err
+	}
+	return rc.m.finishCreate(ctx, pc, logfLogger(logf))
+}
+
+// Perms: updates and deletes need VM.Allocate on /vms/<vmid> (the
+// default); a create also needs the storage, network and template
+// privileges POST /nodes/{node}/lxc checks.
+func (rc *reconciler) Perms(c api.ApplyChange, desired []json.RawMessage) []apply.PermReq {
+	path, privs := apply.DefaultPerm(c)
+	reqs := []apply.PermReq{{Path: path, Privs: privs}}
+	if c.Action != apply.ActionCreate {
+		return reqs
+	}
+	ds, err := parseDesired(desired)
+	if err != nil {
+		return reqs
+	}
+	for _, d := range ds {
+		if d.VMID.String() != c.ID {
+			continue
+		}
+		if st, _, ok := parseNewVolume(d.Conf.RootFS.Volume); ok {
+			reqs = append(reqs, apply.PermReq{Path: "/storage/" + st, Privs: []auth.Priv{auth.DatastoreAllocateSpace}})
+		}
+		for _, mp := range d.Conf.MountPoints {
+			if st, _, ok := parseNewVolume(mp.Volume); ok {
+				reqs = append(reqs, apply.PermReq{Path: "/storage/" + st, Privs: []auth.Priv{auth.DatastoreAllocateSpace}})
+			}
+		}
+		for _, n := range d.Conf.Nets {
+			reqs = append(reqs, apply.PermReq{Path: "/network/" + rc.m.node + "/" + n.Network, Privs: []auth.Priv{auth.NetworkUse}})
+		}
+		if vid, err := api.ParseVolID(d.Conf.OSTemplate); err == nil && vid.Storage != api.PathStorage {
+			reqs = append(reqs, apply.PermReq{Path: "/storage/" + vid.Storage, Privs: []auth.Priv{auth.DatastoreAudit}})
+		}
+	}
+	return reqs
 }
 
 type logfLogger func(string, ...any)

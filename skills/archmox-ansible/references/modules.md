@@ -61,7 +61,7 @@ Returns `vmid`, `node`, `config`, `status`, `needs_restart`, `notes`.
 
 ## archmox_ct
 
-Same as `archmox_vm` plus `ostemplate` (required to create, e.g. `local:vztmpl/debian-13-default_amd64.tar.xz`), `password` (no_log), `ssh_public_keys` (newline separated string). `config` is CTConfig (`hostname`, `cores`, `memory`, `swap`, `rootfs`, `nets`, `features`, `onboot`, `mountpoints`).
+Same as `archmox_vm` plus `ostemplate` (required to create, e.g. `local:vztmpl/debian-13-default_amd64.tar.xz`; `config.ostemplate` works too), `password` (no_log), `ssh_public_keys` (newline separated string). `config` is CTConfig (`hostname`, `cores`, `memory`, `swap`, `rootfs`, `nets`, `features`, `onboot`, `mountpoints`).
 
 ```yaml
 - archmox.platform.archmox_ct:

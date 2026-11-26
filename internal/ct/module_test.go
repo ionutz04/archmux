@@ -538,6 +538,38 @@ func TestApplyReconciler(t *testing.T) {
 	if _, err := rc.Plan(ctx, []json.RawMessage{json.RawMessage(`{"vmid":9131}`)}, "config", false); err == nil {
 		t.Fatal("planning a missing CT must fail (no ostemplate)")
 	}
+
+	// With an ostemplate, apply creates the CT (owned by the apply owner),
+	// the template is not stored, and the second plan is a noop.
+	want := []json.RawMessage{json.RawMessage(`{"vmid":9132,"hostname":"from-apply","ostemplate":"local:vztmpl/debian-13-default_amd64.tar.xz","rootfs":{"volume":"local:1"},"memory":256}`)}
+	plan, err = rc.Plan(ctx, want, "ansible", false)
+	if err != nil || len(plan) != 1 || plan[0].Action != "create" {
+		t.Fatalf("create plan %+v %v", plan, err)
+	}
+	if err := rc.Apply(ctx, plan, want, "ansible", t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	c = h.config(9132)
+	if c.Hostname != "from-apply" || c.ManagedBy != "ansible" || c.OSTemplate != "" || !c.Unprivileged || c.Lock != "" || c.RootFS.Volume == "" {
+		t.Fatalf("created by apply: %+v", c)
+	}
+	if plan, err = rc.Plan(ctx, want, "ansible", false); err != nil || plan[0].Action != "noop" {
+		t.Fatalf("plan after create %+v %v", plan, err)
+	}
+	perms := rc.Perms(api.ApplyChange{Kind: "ct", ID: "9133", Action: "create"},
+		[]json.RawMessage{json.RawMessage(`{"vmid":9133,"ostemplate":"local:vztmpl/x.tar.xz","rootfs":{"volume":"fast:2"},"nets":{"net0":{"network":"amxtest0"}}}`)})
+	var paths []string
+	for _, p := range perms {
+		paths = append(paths, p.Path)
+	}
+	if strings.Join(paths, " ") != "/vms/9133 /storage/fast /network/n1/amxtest0 /storage/local" {
+		t.Fatalf("create perms: %v", paths)
+	}
+	// Privileged containers are refused through apply.
+	priv := []json.RawMessage{json.RawMessage(`{"vmid":9134,"unprivileged":false,"ostemplate":"local:vztmpl/debian-13-default_amd64.tar.xz","rootfs":{"volume":"local:1"}}`)}
+	if err := rc.Apply(ctx, []api.ApplyChange{{Kind: "ct", ID: "9134", Action: "create"}}, priv, "ansible", t.Logf); err == nil {
+		t.Fatal("privileged CT created through apply")
+	}
 }
 
 func TestDisabledWithoutStorage(t *testing.T) {

@@ -21,13 +21,13 @@ import (
 	"archmox.dev/archmox/internal/tasks"
 )
 
-// createRequest is the body of POST /nodes/{node}/lxc.
+// createRequest is the body of POST /nodes/{node}/lxc. The template is
+// api.CTConfig.OSTemplate (create only, never stored).
 type createRequest struct {
 	api.CTConfig
-	OSTemplate string `json:"ostemplate"`
-	Password   string `json:"password,omitempty"`
-	SSHKeys    string `json:"ssh_public_keys,omitempty"`
-	Start      bool   `json:"start,omitempty"`
+	Password string `json:"password,omitempty"`
+	SSHKeys  string `json:"ssh_public_keys,omitempty"`
+	Start    bool   `json:"start,omitempty"`
 }
 
 var hostnameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`)
@@ -154,19 +154,34 @@ func normalize(c *api.CTConfig) error {
 // checkAreaPrivs checks the extra privileges a config needs: Network.Use
 // for NIC networks, Datastore.AllocateSpace for new volumes, root for bind
 // mounts and privileged containers.
-func (m *Module) checkAreaPrivs(r *server.Request, c api.CTConfig, newVols map[string]string) error {
+// createAuth is who creates a container: the request's principal for
+// POST /nodes/{node}/lxc, or the apply engine (whose permissions were
+// checked at plan time through reconciler.Perms; root-only features are
+// refused there).
+type createAuth struct {
+	isRoot bool
+	check  func(path string, privs ...auth.Priv) error
+	// owner, when set (apply), becomes the config's managed_by.
+	owner string
+}
+
+func requestAuth(r *server.Request) createAuth {
+	return createAuth{isRoot: r.Principal.IsRoot(), check: r.Check}
+}
+
+func (m *Module) checkAreaPrivs(a createAuth, c api.CTConfig, newVols map[string]string) error {
 	for _, n := range c.Nets {
-		if err := r.Check("/network/"+m.node+"/"+n.Network, auth.NetworkUse); err != nil {
+		if err := a.check("/network/"+m.node+"/"+n.Network, auth.NetworkUse); err != nil {
 			return err
 		}
 	}
 	for _, st := range newVols {
-		if err := r.Check("/storage/"+st, auth.DatastoreAllocateSpace); err != nil {
+		if err := a.check("/storage/"+st, auth.DatastoreAllocateSpace); err != nil {
 			return err
 		}
 	}
 	for slot, mp := range c.MountPoints {
-		if strings.HasPrefix(mp.Volume, "/") && !r.Principal.IsRoot() {
+		if strings.HasPrefix(mp.Volume, "/") && !a.isRoot {
 			return api.Forbidden("%s: bind mounts of host paths need root@pam", slot)
 		}
 	}
@@ -235,21 +250,66 @@ func (m *Module) createCT(r *server.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	pc, err := m.prepareCreate(r.Context(), req, keys, requestAuth(r))
+	if err != nil {
+		return nil, err
+	}
+	upid, err := m.deps.Tasks.Start(r.Context(), tasks.Spec{Type: "vzcreate", User: r.Principal.ID(), VMID: pc.spec.VMID},
+		func(ctx context.Context, log tasks.Logger) error { return m.finishCreate(ctx, pc, log) })
+	if err != nil {
+		m.abortCreate(r.Context(), pc.spec.VMID, nil, nopLog{})
+		return nil, err
+	}
+	return api.TaskRef{UPID: upid}, nil
+}
+
+// preparedCreate is a validated create whose VMID is reserved and whose
+// config is stored with lock "create"; finishCreate does the work.
+type preparedCreate struct {
+	spec     api.CTConfig
+	tmplPath string
+	newVols  map[string]string
+	opts     setupOptions
+	password string
+	start    bool
+}
+
+// finishCreate is the vzcreate worker body.
+func (m *Module) finishCreate(ctx context.Context, pc *preparedCreate, log tasks.Logger) error {
+	if pc.password != "" {
+		h, err := m.hashPassword(ctx, pc.password)
+		if err != nil {
+			m.abortCreate(context.WithoutCancel(ctx), pc.spec.VMID, nil, log)
+			return err
+		}
+		pc.opts.PasswordHash = h
+	}
+	return m.runCreate(ctx, pc.spec, pc.tmplPath, pc.newVols, pc.opts, pc.start, log)
+}
+
+// prepareCreate validates req (keys: the top-level JSON keys present),
+// checks the area privileges with a, reserves the VMID and stores the
+// config with lock "create".
+func (m *Module) prepareCreate(ctx context.Context, req createRequest, keys map[string]json.RawMessage, a createAuth) (*preparedCreate, error) {
 	c := req.CTConfig
+	c.OSTemplate = ""
 	if _, set := keys["unprivileged"]; !set {
 		c.Unprivileged = true // unprivileged by default
 	}
-	if !c.Unprivileged && !r.Principal.IsRoot() {
+	if !c.Unprivileged && !a.isRoot {
 		return nil, api.Forbidden("privileged containers need root@pam")
 	}
-	if c.Lock != "" || c.ManagedBy != "" && c.ManagedBy != api.ManagedByConfig || c.Digest != "" {
+	if c.Lock != "" || c.ManagedBy != "" && c.ManagedBy != api.ManagedByConfig && c.ManagedBy != a.owner || c.Digest != "" {
 		return nil, api.BadRequest("lock and digest can't be set on create")
+	}
+	if a.owner != "" {
+		c.ManagedBy = a.owner
 	}
 	if c.VMID != 0 && (c.VMID < api.MinVMID || c.VMID > api.MaxVMID) {
 		return nil, api.Validation(map[string]string{"vmid": "out of range"})
 	}
 	if req.OSTemplate == "" {
-		return nil, api.Validation(map[string]string{"ostemplate": "required"})
+		return nil, api.Validation(map[string]string{"ostemplate": "required to create a container"})
 	}
 	if c.MemoryMiB == 0 {
 		c.MemoryMiB = 512
@@ -290,15 +350,15 @@ func (m *Module) createCT(r *server.Request) (any, error) {
 	if err := normalize(&c); err != nil {
 		return nil, err
 	}
-	if err := m.checkAreaPrivs(r, c, newVols); err != nil {
+	if err := m.checkAreaPrivs(a, c, newVols); err != nil {
 		return nil, err
 	}
-	tmplPath, _, err := m.Storage.Path(r.Context(), req.OSTemplate)
+	tmplPath, _, err := m.Storage.Path(ctx, req.OSTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("ostemplate: %w", err)
 	}
 	if vid, err := api.ParseVolID(req.OSTemplate); err == nil && vid.Storage != api.PathStorage {
-		if err := r.Check("/storage/"+vid.Storage, auth.DatastoreAudit); err != nil {
+		if err := a.check("/storage/"+vid.Storage, auth.DatastoreAudit); err != nil {
 			return nil, err
 		}
 	}
@@ -306,12 +366,12 @@ func (m *Module) createCT(r *server.Request) (any, error) {
 		return nil, api.BadRequest("ostemplate %s: %v", req.OSTemplate, err)
 	}
 	for _, n := range c.Nets {
-		if _, err := m.resolveBridge(r.Context(), n.Network); err != nil {
+		if _, err := m.resolveBridge(ctx, n.Network); err != nil {
 			return nil, err
 		}
 	}
 
-	vmid, err := m.allocVMID(r.Context(), c.VMID, c.Hostname)
+	vmid, err := m.allocVMID(ctx, c.VMID, c.Hostname)
 	if err != nil {
 		return nil, err
 	}
@@ -329,33 +389,15 @@ func (m *Module) createCT(r *server.Request) (any, error) {
 			c.MountPoints[slot] = mp
 		}
 	}
-	if _, err := m.saveCT(r.Context(), c, store.MustNotExist); err != nil {
-		m.releaseVMID(r.Context(), vmid)
+	if _, err := m.saveCT(ctx, c, store.MustNotExist); err != nil {
+		m.releaseVMID(ctx, vmid)
 		if api.IsCode(err, api.CodeConflict) {
 			return nil, api.Conflict("CT %d already exists", vmid)
 		}
 		return nil, err
 	}
-	opts := setupOptions{SSHKeys: req.SSHKeys}
-	password := req.Password
-	startAfter := req.Start
-	upid, err := m.deps.Tasks.Start(r.Context(), tasks.Spec{Type: "vzcreate", User: r.Principal.ID(), VMID: vmid},
-		func(ctx context.Context, log tasks.Logger) error {
-			if password != "" {
-				h, err := m.hashPassword(ctx, password)
-				if err != nil {
-					m.abortCreate(context.WithoutCancel(ctx), vmid, nil, log)
-					return err
-				}
-				opts.PasswordHash = h
-			}
-			return m.runCreate(ctx, spec, tmplPath, newVols, opts, startAfter, log)
-		})
-	if err != nil {
-		m.abortCreate(r.Context(), vmid, nil, nopLog{})
-		return nil, err
-	}
-	return api.TaskRef{UPID: upid}, nil
+	return &preparedCreate{spec: spec, tmplPath: tmplPath, newVols: newVols,
+		opts: setupOptions{SSHKeys: req.SSHKeys}, password: req.Password, start: req.Start}, nil
 }
 
 // runCreate is the vzcreate worker. On failure everything allocated is

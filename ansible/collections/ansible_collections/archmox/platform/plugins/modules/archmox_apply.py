@@ -22,6 +22,8 @@ options:
     description:
       - ApplyRequest body with the lists C(storages), C(networks), C(users), C(groups), C(roles), C(acl), C(vms),
         C(cts) and C(backup_jobs).
+      - A C(cts) entry for a container that does not exist yet is created when it carries C(ostemplate)
+        (unprivileged, no host bind mounts; root password and SSH keys need M(archmox.platform.archmox_ct)).
     type: dict
     required: true
   prune:

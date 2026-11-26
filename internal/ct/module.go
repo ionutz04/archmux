@@ -233,6 +233,7 @@ func (m *Module) loadCT(ctx context.Context, vmid api.VMID) (api.CTConfig, uint6
 
 func (m *Module) saveCT(ctx context.Context, c api.CTConfig, expectRev uint64) (uint64, error) {
 	c.Digest = ""
+	c.OSTemplate = "" // create only, never stored
 	b, err := json.Marshal(c)
 	if err != nil {
 		return 0, err

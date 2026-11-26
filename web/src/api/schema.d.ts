@@ -3101,6 +3101,11 @@ export interface components {
             ostype?: string;
             /** @default amd64 */
             arch?: string;
+            /**
+             * @description Template volume to create the container from. Create only (POST /nodes/{node}/lxc, or a `cts` entry of /apply for a CT that does not exist yet); never stored, ignored for existing containers.
+             * @example local:vztmpl/debian-13-default_amd64.tar.xz
+             */
+            ostemplate?: string;
             /** @default true */
             unprivileged?: boolean;
             features?: {
@@ -6365,8 +6370,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CTConfig"] & {
-                    /** @example local:vztmpl/debian-13-default_amd64.tar.xz */
-                    ostemplate: string;
                     /** Format: password */
                     password?: string;
                     ssh_public_keys?: string;

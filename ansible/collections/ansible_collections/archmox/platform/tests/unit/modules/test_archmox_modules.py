@@ -112,6 +112,14 @@ def test_ct_lifecycle(run_module, daemon):
     assert run_module(archmox_ct, vmid=9100, state="absent")["changed"]
 
 
+def test_ct_template_in_config(run_module, daemon):
+    p = dict(vmid=9101, state="present",
+             config=dict(hostname="amx-test-9101", ostemplate="local:vztmpl/x.tar.xz", rootfs=dict(volume="local:4")))
+    assert run_module(archmox_ct, **p)["changed"]
+    assert not run_module(archmox_ct, **p)["changed"]
+    assert run_module(archmox_ct, vmid=9101, state="absent")["changed"]
+
+
 # ---- volume -------------------------------------------------------------
 def test_volume_download_once(run_module, daemon):
     p = dict(storage="local", content="import", filename="noble.img", url="https://example/noble.img",

@@ -94,6 +94,16 @@ func isSlotKey(k string) bool {
 // nets/mountpoints merge per slot (null removes a slot); "delete" removes
 // keys or slots (net0, mp1) and resets them to their zero value.
 func mergeUpdate(base api.CTConfig, body map[string]json.RawMessage, del []string) (api.CTConfig, error) {
+	if _, ok := body["ostemplate"]; ok { // create only: ignored for existing containers
+		nb := make(map[string]json.RawMessage, len(body))
+		for k, v := range body {
+			if k != "ostemplate" {
+				nb[k] = v
+			}
+		}
+		body = nb
+	}
+	base.OSTemplate = ""
 	b, _ := json.Marshal(base)
 	var doc map[string]json.RawMessage
 	_ = json.Unmarshal(b, &doc)
@@ -203,7 +213,7 @@ func (m *Module) putConfig(r *server.Request) (any, error) {
 		if err := m.checkUpdatePrivs(r, cur, desired, changed); err != nil {
 			return err
 		}
-		return m.checkAreaPrivs(r, desired, newVols)
+		return m.checkAreaPrivs(requestAuth(r), desired, newVols)
 	}
 	return m.updateConfig(r.Context(), vmid, body, authz)
 }
