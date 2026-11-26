@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,17 +118,25 @@ func ensureFile(path string) (int, error) {
 		return base, nil
 	}
 	base := freeRange(rs)
+	line := fmt.Sprintf("root:%d:%d\n", base, idMapCount)
 	if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
-		data = append(data, '\n')
+		line = "\n" + line
 	}
-	data = append(data, fmt.Sprintf("root:%d:%d\n", base, idMapCount)...)
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".archmox")
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// Append in place: archmoxd runs with ProtectSystem=full, where only the
+	// files /etc/subuid and /etc/subgid are writable, not /etc itself, so a
+	// temp file + rename fails with "read-only file system" (found live on
+	// the first container create). An append never truncates the file.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
 		return 0, err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+	if _, err := f.WriteString(line); err != nil {
+		f.Close()
 		return 0, err
 	}
-	return base, nil
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return 0, err
+	}
+	return base, f.Close()
 }

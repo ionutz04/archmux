@@ -215,3 +215,27 @@ func TestTickets(t *testing.T) {
 		t.Fatal("expired ticket accepted")
 	}
 }
+
+// archmoxd runs with ProtectSystem=full: /etc/subuid and /etc/subgid are
+// writable, /etc is not. Ensure must not need to create files next to them.
+func TestSubIDEnsureInReadOnlyDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	uidf, gidf := filepath.Join(dir, "subuid"), filepath.Join(dir, "subgid")
+	os.WriteFile(uidf, []byte("ionutz:100000:65536\n"), 0o644)
+	os.WriteFile(gidf, []byte("ionutz:100000:65536\n"), 0o644)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	im, err := (&subIDs{UIDFile: uidf, GIDFile: gidf}).Ensure()
+	if err != nil {
+		t.Fatalf("Ensure with a read-only directory: %v", err)
+	}
+	b, _ := os.ReadFile(uidf)
+	if want := "ionutz:100000:65536\nroot:196608:65536\n"; string(b) != want || im.UIDBase != 196608 {
+		t.Fatalf("%q %+v", b, im)
+	}
+}
