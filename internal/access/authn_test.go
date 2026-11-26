@@ -177,6 +177,12 @@ func TestTailscaleMappingAdmin(t *testing.T) {
 	if got := len(me.Permissions["/"]); got != len(auth.AllPrivs) {
 		t.Fatalf("admin privileges on /: %d of %d (%v)", got, len(auth.AllPrivs), me.Permissions)
 	}
+	// tailscale serve sends non-ASCII names as RFC 2047 encoded-words
+	enc := map[string]string{auth.HdrTSLogin: "ionutz.jr@gmail.com", auth.HdrTSName: "=?utf-8?q?Ionut_=E2=80=9C10nut=E2=80=9D_Ionescu?="}
+	me = decode[api.Me](t, e.do(call{method: "GET", path: "/access/me", conn: proxy, hdr: enc}))
+	if me.DisplayName != "Ionut “10nut” Ionescu" {
+		t.Fatalf("encoded display name not decoded: %q", me.DisplayName)
+	}
 	// stored as managed_by tailscale
 	u := decode[api.User](t, e.do(call{method: "GET", path: "/access/users/ionutz.jr@gmail.com@tailscale", conn: root}))
 	if u.ManagedBy != api.ManagedByTailscale || !u.Enable {

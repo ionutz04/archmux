@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"os/user"
 	"slices"
@@ -173,7 +174,7 @@ func (m *Module) authTailscale(ctx context.Context, r *http.Request, conn auth.C
 			return auth.Principal{}, err
 		}
 	}
-	p := auth.Principal{UserID: userid, Method: auth.MethodTailscale, DisplayName: r.Header.Get(auth.HdrTSName)}
+	p := auth.Principal{UserID: userid, Method: auth.MethodTailscale, DisplayName: decodeHeaderWords(r.Header.Get(auth.HdrTSName))}
 	if capName := cfg.Tailscale.AppCapability; capName != "" {
 		if raw := r.Header.Get(auth.HdrTSCaps); raw != "" {
 			p.ExtraRoles = parseAppCaps(raw, capName)
@@ -274,4 +275,19 @@ func (m *Module) authPeer(ctx context.Context, conn auth.ConnInfo) (auth.Princip
 		return auth.Principal{}, err
 	}
 	return p, nil
+}
+
+// decodeHeaderWords decodes RFC 2047 encoded-words, which tailscale serve
+// uses for non-ASCII Tailscale-User-Name values
+// ("=?utf-8?q?Ionut_=E2=80=9C10nut=E2=80=9D?="). Undecodable input is
+// returned unchanged.
+func decodeHeaderWords(v string) string {
+	if !strings.Contains(v, "=?") {
+		return v
+	}
+	d, err := new(mime.WordDecoder).DecodeHeader(v)
+	if err != nil {
+		return v
+	}
+	return d
 }
