@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -728,16 +729,30 @@ func (m *LocalManager) ActivateAll(ctx context.Context) {
 	}
 }
 
+// DefaultContent is the content list of the seeded "local" storage and of
+// dir storages created on a new disk: everything a dir storage can hold.
+func DefaultContent() []api.ContentType {
+	return []api.ContentType{api.ContentImages, api.ContentRootdir, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets, api.ContentImport}
+}
+
+// legacyDefaultContent is DefaultContent before "import" was added.
+var legacyDefaultContent = []api.ContentType{api.ContentImages, api.ContentRootdir, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets}
+
 // SeedDefaults creates the default "local" dir storage when no storage is
-// defined yet (first start).
+// defined yet (first start). On later starts it migrates a "local" storage
+// that still has exactly the old default content list (see
+// migrateLocalContent).
 func (m *LocalManager) SeedDefaults(ctx context.Context, localPath string) error {
 	list, err := m.List(ctx)
-	if err != nil || len(list) > 0 {
+	if err != nil {
 		return err
+	}
+	if len(list) > 0 {
+		return m.migrateLocalContent(ctx)
 	}
 	cfg := api.StorageConfig{
 		ID: "local", Type: api.StorageDir, Path: localPath,
-		Content: []api.ContentType{api.ContentImages, api.ContentRootdir, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets},
+		Content: DefaultContent(),
 	}
 	_, err = m.put(ctx, cfg, store.MustNotExist)
 	if api.IsCode(err, api.CodeConflict) {
@@ -747,4 +762,32 @@ func (m *LocalManager) SeedDefaults(ctx context.Context, localPath string) error
 		m.log.Info("created default storage", "storage", "local", "path", localPath)
 	}
 	return err
+}
+
+// migrateLocalContent appends "import" to the "local" storage when its
+// content list is exactly the old default (seeded before "import" existed).
+// A list the admin changed, or a storage owned by an apply owner (config,
+// ansible: their declaration wins), is left alone; running it again is a
+// no-op.
+func (m *LocalManager) migrateLocalContent(ctx context.Context) error {
+	cur, rev, err := m.getEntry(ctx, "local")
+	if api.IsCode(err, api.CodeNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cur.ManagedBy != "" || !slices.Equal(cur.Content, legacyDefaultContent) {
+		return nil
+	}
+	next := *cur
+	next.Content = DefaultContent()
+	if _, err := m.put(ctx, next, rev); err != nil {
+		if api.IsCode(err, api.CodeConflict) {
+			return nil // changed concurrently: leave it to the admin
+		}
+		return err
+	}
+	m.log.Info("added content type to default storage", "storage", "local", "content", api.ContentImport)
+	return nil
 }

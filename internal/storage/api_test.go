@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -339,6 +340,76 @@ func TestDownloadURL(t *testing.T) {
 	}
 }
 
+// A "local" storage seeded before "import" was a default gets it appended
+// once; a content list the admin changed is left alone.
+func TestSeedDefaultsMigratesLocalContent(t *testing.T) {
+	legacy := []api.ContentType{api.ContentImages, api.ContentRootdir, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets}
+	for _, tc := range []struct {
+		name    string
+		content []api.ContentType
+		want    []api.ContentType
+	}{
+		{"old default", legacy, storage.DefaultContent()},
+		{"admin trimmed", []api.ContentType{api.ContentImages, api.ContentISO}, []api.ContentType{api.ContentImages, api.ContentISO}},
+		{"admin reordered", []api.ContentType{api.ContentRootdir, api.ContentImages, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets}, []api.ContentType{api.ContentRootdir, api.ContentImages, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets}},
+		{"already migrated", storage.DefaultContent(), storage.DefaultContent()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := setup(t)
+			ctx := context.Background()
+			b, _ := json.Marshal(api.StorageConfig{ID: "local", Type: api.StorageDir, Path: "/var/lib/archmox/storage/local", Content: tc.content})
+			if _, err := e.st.Put(ctx, store.KeyStorage("local"), b, store.MustNotExist); err != nil {
+				t.Fatal(err)
+			}
+			m := e.mod.Local()
+			for i := 0; i < 2; i++ { // idempotent: the second start changes nothing
+				if err := m.SeedDefaults(ctx, "/elsewhere"); err != nil {
+					t.Fatal(err)
+				}
+				got, err := m.Get(ctx, "local")
+				if err != nil || !slices.Equal(got.Content, tc.want) || got.Path != "/var/lib/archmox/storage/local" {
+					t.Fatalf("start %d: %+v %v, want content %v", i+1, got, err, tc.want)
+				}
+			}
+			if l, _ := m.List(ctx); len(l) != 1 {
+				t.Fatalf("storages: %+v", l)
+			}
+		})
+	}
+	// A declared (apply-owned) "local" keeps what its owner declared.
+	{
+		e := setup(t)
+		ctx := context.Background()
+		b, _ := json.Marshal(api.StorageConfig{ID: "local", Type: api.StorageDir, Path: "/srv/l", Content: legacy, ManagedBy: "config"})
+		if _, err := e.st.Put(ctx, store.KeyStorage("local"), b, store.MustNotExist); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.mod.Local().SeedDefaults(ctx, "/elsewhere"); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := e.mod.Local().Get(ctx, "local"); !slices.Equal(got.Content, legacy) {
+			t.Fatalf("config-owned local migrated: %+v", got.Content)
+		}
+	}
+	// Only "local" is migrated; another storage with the old list is not.
+	e := setup(t)
+	ctx := context.Background()
+	b, _ := json.Marshal(api.StorageConfig{ID: "data", Type: api.StorageDir, Path: "/srv/data", Content: legacy})
+	if _, err := e.st.Put(ctx, store.KeyStorage("data"), b, store.MustNotExist); err != nil {
+		t.Fatal(err)
+	}
+	m := e.mod.Local()
+	if err := m.SeedDefaults(ctx, "/elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.Get(ctx, "data"); !slices.Equal(got.Content, legacy) {
+		t.Fatalf("data migrated: %+v", got.Content)
+	}
+	if _, err := m.Get(ctx, "local"); !api.IsCode(err, api.CodeNotFound) {
+		t.Fatalf("local created next to an existing storage: %v", err)
+	}
+}
+
 func TestManagerEnsureFindByPathSeed(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -347,7 +418,7 @@ func TestManagerEnsureFindByPathSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	local, err := m.Get(ctx, "local")
-	if err != nil || local.Type != api.StorageDir || len(local.Content) != 6 {
+	if err != nil || local.Type != api.StorageDir || !slices.Equal(local.Content, storage.DefaultContent()) || !slices.Contains(local.Content, api.ContentImport) {
 		t.Fatalf("seeded local: %+v %v", local, err)
 	}
 	m.SeedDefaults(ctx, "/elsewhere") // second start: no change
