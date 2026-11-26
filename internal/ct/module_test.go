@@ -333,6 +333,10 @@ func TestContainerLifecycle(t *testing.T) {
 	if !h.runner.called("userns 196608:196608 tar xpf - --xz -C /proc/self/fd/3") {
 		t.Fatal("template not extracted in a user namespace from stdin")
 	}
+	// The test dirs are 0700 (t.TempDir): the container's root gets an ACL.
+	if !h.runner.called("setfacl -m u:196608:x ") {
+		t.Fatal("no traverse ACL for the container's root")
+	}
 
 	// Start; status shows running.
 	h.task("POST", "/nodes/n1/lxc/9101/status/start", nil)

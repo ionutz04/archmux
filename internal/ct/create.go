@@ -513,6 +513,11 @@ func (m *Module) prepare(ctx context.Context, c api.CTConfig, opts setupOptions,
 		return err
 	}
 	uid, gid := rootOwner(in)
+	if in.IDMap != nil {
+		if err := m.grantTraverse(ctx, in, log); err != nil {
+			return err
+		}
+	}
 	return m.withRootfs(ctx, in.RootFS, func(dir string) error {
 		rfs, err := os.OpenRoot(dir)
 		if err != nil {

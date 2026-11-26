@@ -7,9 +7,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/tasks"
@@ -156,6 +158,46 @@ func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMa
 	var out, errb strings.Builder
 	if err := ur.RunUserns(ctx, *im, UsernsIO{Stdin: f, Stdout: &out, Stderr: &errb, Files: []*os.File{d}}, "tar", append(args, opts...)...); err != nil {
 		return fmt.Errorf("tar (in user namespace %d:%d): %w: %s", im.UIDBase, im.GIDBase, err, lastLines(strings.TrimSpace(errb.String()), 5))
+	}
+	return nil
+}
+
+// grantTraverse lets an unprivileged container's root (a host uid with no
+// rights of its own) reach its rootfs and mount point sources: lxc-start
+// opens them inside the user namespace, and a storage under a root-only
+// directory (storage "local" in /var/lib/archmox, 0700) is otherwise out of
+// reach ("dir_mount: Permission denied"). Every parent directory without
+// search permission for others gets a POSIX ACL entry u:<uid>:x (the same
+// fix LXC suggests). It runs before every start, so it heals a mode reset
+// by systemd-tmpfiles.
+func (m *Module) grantTraverse(ctx context.Context, in renderInput, log tasks.Logger) error {
+	uid := in.IDMap.UIDBase
+	paths := []string{in.RootFS.Path}
+	for _, mp := range in.Mounts {
+		if mp.Kind == kindDir {
+			paths = append(paths, mp.Source)
+		}
+	}
+	done := map[string]bool{}
+	for _, p := range paths {
+		for d := filepath.Dir(filepath.Clean(p)); d != "/" && d != "."; d = filepath.Dir(d) {
+			if done[d] {
+				continue
+			}
+			done[d] = true
+			fi, err := os.Stat(d)
+			if err != nil {
+				return err
+			}
+			st, ok := fi.Sys().(*syscall.Stat_t)
+			if fi.Mode().Perm()&0o001 != 0 || (ok && int(st.Uid) == uid && fi.Mode().Perm()&0o100 != 0) {
+				continue
+			}
+			if err := run(ctx, m.lxc.Run, "setfacl", "-m", fmt.Sprintf("u:%d:x", uid), d); err != nil {
+				return fmt.Errorf("let the container's root (uid %d) reach its storage: %w", uid, err)
+			}
+			log.Printf("ACL u:%d:x on %s (search permission for the container's root)", uid, d)
+		}
 	}
 	return nil
 }
