@@ -110,10 +110,14 @@ func TestValidateConfig(t *testing.T) {
 		t.Fatal("expected validation error")
 	}
 	e := api.AsError(err)
-	for _, k := range []string{"disks.scsi0", "nets.net1.model", "nets.net1.mac", "memory.size", "boot.order"} {
+	for _, k := range []string{"nets.net1.model", "nets.net1.mac", "memory.size", "boot.order"} {
 		if _, ok := e.Fields[k]; !ok {
 			t.Errorf("missing field error %s: %v", k, e.Fields)
 		}
+	}
+	// scsi0 and sata0 both map to sda; map order decides which one is reported
+	if !strings.Contains(e.Fields["disks.scsi0"]+e.Fields["disks.sata0"], "conflicts with") {
+		t.Errorf("target collision not reported: %v", e.Fields)
 	}
 	d := baseCfg()
 	d.Nets["net1"] = api.NICConfig{Network: "amxtest0"}
