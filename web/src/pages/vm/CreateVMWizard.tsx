@@ -93,9 +93,11 @@ export const defaultVMWizard = (node = ""): VMWizardState => ({
 export function buildVMCreateBody(s: VMWizardState): VMConfig & { start?: boolean; import_from?: string } {
   const disk0 = `${s.bus}0`;
   const disks: Record<string, DiskConfig> = {};
-  if (s.media !== "import") {
+  {
+    // With import_from the server wants exactly one "<storage>:0" disk: the
+    // image is copied there and keeps its own size.
     disks[disk0] = {
-      volume: `${s.diskStorage}:${s.diskSize}`,
+      volume: `${s.diskStorage}:${s.media === "import" ? 0 : s.diskSize}`,
       format: s.diskFormat,
       cache: s.cache,
       discard: s.discard || undefined,
@@ -169,7 +171,7 @@ export default function CreateVMWizard({ node: initialNode, onClose }: { node?: 
       },
     }),
   );
-  const valid = [!!eff.vmid && !!node, eff.media !== "import" || !!eff.importFrom, true, eff.media === "import" || !!eff.diskStorage, eff.cores > 0, eff.memory >= 64, eff.noNetwork || !!eff.network, true];
+  const valid = [!!eff.vmid && !!node, eff.media !== "import" || !!eff.importFrom, true, !!eff.diskStorage, eff.cores > 0, eff.memory >= 64, eff.noNetwork || !!eff.network, true];
 
   return (
     <Modal opened onClose={onClose} title="Create virtual machine" size="xl" closeOnClickOutside={false}>
@@ -243,9 +245,15 @@ export default function CreateVMWizard({ node: initialNode, onClose }: { node?: 
         </Stepper.Step>
         <Stepper.Step label="Disks">
           {s.media === "import" ? (
-            <Text mt="sm" size="sm">
-              The imported image becomes {s.bus}0. Resize it later under Hardware.
-            </Text>
+            <Stack mt="sm">
+              <Text size="sm">
+                The imported image becomes {s.bus}0 on the storage below, with the image's size. Resize it later under Hardware.
+              </Text>
+              <SimpleGrid cols={2}>
+                <Select label="Storage" data={storages} value={eff.diskStorage || null} onChange={(x) => set("diskStorage", x ?? "")} required />
+                <Select label="Format" data={["qcow2", "raw"]} value={s.diskFormat} onChange={(x) => set("diskFormat", (x ?? "qcow2") as "qcow2")} />
+              </SimpleGrid>
+            </Stack>
           ) : (
             <SimpleGrid cols={3} mt="sm">
               <Select

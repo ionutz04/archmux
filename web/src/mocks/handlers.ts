@@ -786,6 +786,12 @@ export const handlers = [
       const b = await body<VMConfig & { start?: boolean; import_from?: string }>(request);
       const id = b.vmid || nextVMID();
       if (db.vms.has(id) || db.cts.has(id)) return problem(409, "conflict", `VMID ${id} already exists`);
+      // Same rules as internal/vm/create.go.
+      if (b.import_from && Object.values(b.disks ?? {}).filter((d) => /^[^:]+:0$/.test(d.volume ?? "")).length !== 1)
+        return problem(400, "bad_request", 'import_from needs exactly one disk with volume "<storage>:0"');
+      for (const dev of b.boot?.order ?? []) {
+        if (!b.disks?.[dev] && !b.nets?.[dev]) return problem(422, "validation_failed", "parameter validation failed", { "boot.order": `unknown device ${dev}` });
+      }
       const { start, import_from: _i, ...cfg } = b;
       cfg.vmid = id;
       cfg.node = NODE;

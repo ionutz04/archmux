@@ -212,6 +212,7 @@ export function seed(): DB {
         "local",
         [
           { volid: "local:iso/archlinux-2026.11.01-x86_64.iso", content: "iso", format: "iso", size: 1_300_000_000, ctime: iso(-86400 * 20) },
+          { volid: "local:import/debian-12-genericcloud-amd64.qcow2", content: "import", format: "qcow2", size: 3 * GiB, used: 350_000_000, ctime: iso(-86400) },
           { volid: "local:vztmpl/debian-13-default_amd64.tar.xz", content: "vztmpl", format: "txz", size: 130_000_000, ctime: iso(-86400 * 10) },
           { volid: "local:9000/vm-9000-disk-0.qcow2", content: "images", format: "qcow2", size: 16 * GiB, used: 3 * GiB, vmid: 9000 },
           { volid: "local:9000/vm-9000-efidisk.qcow2", content: "images", format: "qcow2", size: 528 * 1024, vmid: 9000 },

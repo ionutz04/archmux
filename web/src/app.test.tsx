@@ -135,6 +135,25 @@ describe("create VM wizard", () => {
     // The UI navigates to the new VM.
     expect(await screen.findByText(/Virtual machine 101/)).toBeInTheDocument();
   });
+
+  it("creates a VM from an imported cloud image", async () => {
+    rec = recordRequests();
+    const { user } = renderApp("/datacenter/summary");
+    await screen.findByText("Datacenter (single node)");
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create virtual machine" });
+    await waitFor(() => expect(within(dialog).getByLabelText(/VM ID/)).toHaveValue("101"));
+    await user.click(within(dialog).getByRole("button", { name: "Next" }));
+    await user.click(within(dialog).getByText("Import disk image"));
+    await pick(user, "Image to import as the first disk", "local:import/debian-12-genericcloud-amd64.qcow2");
+    for (let i = 0; i < 6; i++) await user.click(within(dialog).getByRole("button", { name: "Next" }));
+    await user.click(within(dialog).getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(rec.find("POST", "/api/v1/nodes/omarchyhq/qemu")).toHaveLength(1));
+    const b = rec.find("POST", "/api/v1/nodes/omarchyhq/qemu")[0].body as { import_from: string; disks: Record<string, { volume: string }> };
+    expect(b.import_from).toBe("local:import/debian-12-genericcloud-amd64.qcow2");
+    expect(b.disks.scsi0.volume).toBe("local:0");
+    expect(await screen.findByText(/Virtual machine 101/)).toBeInTheDocument();
+  });
 });
 
 describe("network apply", () => {

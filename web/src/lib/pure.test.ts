@@ -100,7 +100,10 @@ describe("create bodies", () => {
   it("adds EFI/TPM and import_from", () => {
     const body = buildVMCreateBody({ ...defaultVMWizard("n1"), vmid: 121, media: "import", importFrom: "local:import/cloud.qcow2", bios: "ovmf", tpm: true, diskStorage: "local", noNetwork: true });
     expect(body.import_from).toBe("local:import/cloud.qcow2");
-    expect(body.disks).toEqual({});
+    // the server needs exactly one "<storage>:0" disk for the import, and it
+    // must be the boot device
+    expect(body.disks?.scsi0?.volume).toBe("local:0");
+    expect(body.boot?.order?.[0]).toBe("scsi0");
     expect(body.efidisk).toEqual({ volume: "local:1" });
     expect(body.tpm).toEqual({ version: "2.0", volume: "local:1" });
     expect(body.nets).toEqual({});
