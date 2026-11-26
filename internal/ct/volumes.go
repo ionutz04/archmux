@@ -1,0 +1,161 @@
+package ct
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"archmox.dev/archmox/internal/api"
+	"archmox.dev/archmox/internal/tasks"
+)
+
+// newVolRe matches the "allocate a new volume" form "<storage>:<sizeGiB>".
+var newVolRe = regexp.MustCompile(`^([a-z][a-z0-9_.-]{0,63}):([0-9]+(?:\.[0-9]+)?)$`)
+
+// parseNewVolume returns storage and size in bytes for "<storage>:<GiB>".
+func parseNewVolume(s string) (string, int64, bool) {
+	m := newVolRe.FindStringSubmatch(s)
+	if m == nil {
+		return "", 0, false
+	}
+	gib, err := strconv.ParseFloat(m[2], 64)
+	if err != nil || gib < 0 {
+		return "", 0, false
+	}
+	return m[1], int64(gib * (1 << 30)), true
+}
+
+// volumeFormat picks the volume format for container content on a storage
+// type: directories where the storage has them, raw ext4 images on block
+// storages.
+func volumeFormat(t api.StorageType) string {
+	switch t {
+	case api.StorageLVMThin:
+		return "raw"
+	default:
+		return "subvol"
+	}
+}
+
+// allocVolume creates a new rootfs/mount point volume and formats it
+// (ext4 for image and block volumes). uid/gid own the volume's root.
+func (m *Module) allocVolume(ctx context.Context, vmid api.VMID, storageID string, size int64, uid, gid int, log tasks.Logger) (string, volSpec, error) {
+	sc, err := m.Storage.Get(ctx, storageID)
+	if err != nil {
+		return "", volSpec{}, err
+	}
+	if !hasContent(sc.Content, api.ContentRootdir) {
+		return "", volSpec{}, api.BadRequest("storage %s does not allow content rootdir", storageID)
+	}
+	format := volumeFormat(sc.Type)
+	if format == "raw" && size <= 0 {
+		return "", volSpec{}, api.BadRequest("a size is required on %s storage %s", sc.Type, storageID)
+	}
+	volid, err := m.Storage.Alloc(ctx, storageID, vmid, "", size, format)
+	if err != nil {
+		return "", volSpec{}, err
+	}
+	log.Printf("allocated %s (%s, %s)", volid, format, humanBytes(size))
+	v, err := m.resolveVolume(ctx, volid)
+	if err != nil {
+		_ = m.Storage.Free(ctx, volid)
+		return "", volSpec{}, err
+	}
+	switch v.Kind {
+	case kindDir:
+		err = chown(v.Path, uid, gid)
+		if err == nil {
+			err = os.Chmod(v.Path, 0o755)
+		}
+	default:
+		log.Printf("formatting %s as ext4", v.Path)
+		err = run(ctx, m.lxc.Run, "mkfs.ext4", "-F", "-q", "-E", fmt.Sprintf("root_owner=%d:%d", uid, gid), v.Path)
+	}
+	if err != nil {
+		_ = m.Storage.Free(ctx, volid)
+		return "", volSpec{}, err
+	}
+	return volid, v, nil
+}
+
+func hasContent(cs []api.ContentType, c api.ContentType) bool {
+	for _, x := range cs {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
+// withRootfs makes the rootfs available as a directory for fn (mounting
+// image and block volumes on a temporary directory).
+func (m *Module) withRootfs(ctx context.Context, v volSpec, fn func(dir string) error) error {
+	if v.Kind == kindDir {
+		return fn(v.Path)
+	}
+	m.rootfsMu.Lock()
+	defer m.rootfsMu.Unlock()
+	dir, err := os.MkdirTemp("", "archmox-ct-rootfs-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(dir)
+	args := []string{v.Path, dir}
+	if v.Kind == kindLoop {
+		args = []string{"-o", "loop", v.Path, dir}
+	}
+	if err := run(ctx, m.lxc.Run, "mount", args...); err != nil {
+		return err
+	}
+	ferr := fn(dir)
+	uerr := run(context.WithoutCancel(ctx), m.lxc.Run, "umount", dir)
+	if ferr != nil {
+		return ferr
+	}
+	return uerr
+}
+
+// extractTemplate unpacks a rootfs tarball into dir. For unprivileged
+// containers tar runs inside a user namespace with the CT's id mapping
+// (lxc-usernsexec), so file owners and capabilities come out shifted.
+func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMap) error {
+	tarArgs := []string{"xpf", tmpl, "-C", dir, "--numeric-owner", "--xattrs",
+		"--xattrs-include=user.*", "--xattrs-include=security.capability", "--exclude=./dev/*"}
+	if im == nil {
+		return run(ctx, m.lxc.Run, "tar", tarArgs...)
+	}
+	args := []string{
+		"-m", fmt.Sprintf("u:0:%d:%d", im.UIDBase, im.Count),
+		"-m", fmt.Sprintf("g:0:%d:%d", im.GIDBase, im.Count),
+		"--", "tar",
+	}
+	return run(ctx, m.lxc.Run, "lxc-usernsexec", append(args, tarArgs...)...)
+}
+
+// hashPassword returns a SHA-512 crypt(3) hash (openssl passwd -6).
+func (m *Module) hashPassword(ctx context.Context, pw string) (string, error) {
+	var out, errb strings.Builder
+	if err := m.lxc.Run.Run(ctx, strings.NewReader(pw+"\n"), &out, &errb, "openssl", "passwd", "-6", "-stdin"); err != nil {
+		return "", fmt.Errorf("openssl passwd: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	h := strings.TrimSpace(out.String())
+	if !strings.HasPrefix(h, "$6$") {
+		return "", fmt.Errorf("openssl passwd returned an unexpected hash")
+	}
+	return h, nil
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n <= 0:
+		return "no size limit"
+	case n%(1<<30) == 0:
+		return fmt.Sprintf("%dG", n>>30)
+	case n%(1<<20) == 0:
+		return fmt.Sprintf("%dM", n>>20)
+	}
+	return fmt.Sprintf("%dB", n)
+}
