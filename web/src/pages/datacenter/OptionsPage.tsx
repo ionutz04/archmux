@@ -2,11 +2,12 @@
 // Copyright (C) archmox contributors
 
 import { useEffect, useState } from "react";
-import { Button, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { Button, Group, MultiSelect, NumberInput, PasswordInput, Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { $api } from "../../api/client";
 import type { ClusterOptions, NotificationTarget } from "../../api/types";
 import { Panel, QueryState } from "../../components/common";
-import { useActionCallbacks } from "../../lib/query";
+import { notifyError, useActionCallbacks } from "../../lib/query";
 
 export default function OptionsPage() {
   const opts = $api.useQuery("get", "/cluster/options");
@@ -75,6 +76,13 @@ function NotificationsForm({ initial }: { initial: NotificationTarget }) {
   const [v, setV] = useState<NotificationTarget>(initial);
   useEffect(() => setV(initial), [initial]);
   const save = $api.useMutation("put", "/cluster/notifications", useActionCallbacks({ invalidate: ["/cluster/notifications"], success: "Notifications saved" }));
+  const test = $api.useMutation("post", "/cluster/notifications/test", {
+    onSuccess: (r) =>
+      r?.sent
+        ? notifications.show({ color: "teal", message: `Test notification sent (${r.type})` })
+        : notifications.show({ color: "red", title: "Test notification failed", message: r?.message ?? "not sent", autoClose: 10000 }),
+    onError: (err) => notifyError(err),
+  });
   return (
     <form
       onSubmit={(e) => {
@@ -85,20 +93,36 @@ function NotificationsForm({ initial }: { initial: NotificationTarget }) {
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Select
           label="Target"
-          data={["none", "sendmail", "webhook"]}
+          data={[
+            { value: "none", label: "none" },
+            { value: "sendmail", label: "e-mail (sendmail)" },
+            { value: "webhook", label: "webhook (JSON POST)" },
+            { value: "gotify", label: "gotify" },
+          ]}
           value={v.type ?? "none"}
           onChange={(x) => setV({ ...v, type: (x ?? "none") as NotificationTarget["type"] })}
         />
-        {v.type === "sendmail" && <TextInput label="Mail to" value={v.mailto ?? ""} onChange={(e) => setV({ ...v, mailto: e.currentTarget.value })} />}
+        {v.type === "sendmail" && (
+          <TextInput label="Mail to" description="needs a local MTA (msmtp-mta, postfix, ...)" value={v.mailto ?? ""} onChange={(e) => setV({ ...v, mailto: e.currentTarget.value })} />
+        )}
         {v.type === "webhook" && <TextInput label="Webhook URL" value={v.webhook_url ?? ""} onChange={(e) => setV({ ...v, webhook_url: e.currentTarget.value })} />}
+        {v.type === "gotify" && (
+          <>
+            <TextInput label="Gotify server URL" placeholder="https://gotify.example.org" value={v.gotify_url ?? ""} onChange={(e) => setV({ ...v, gotify_url: e.currentTarget.value })} />
+            <PasswordInput label="Application token" value={v.gotify_token ?? ""} onChange={(e) => setV({ ...v, gotify_token: e.currentTarget.value })} />
+          </>
+        )}
         <MultiSelect
-          label="Notify on"
+          label="Notify on (matcher)"
           data={["backup-failed", "backup-ok", "updates", "needs-restart", "cluster"]}
           value={v.on ?? []}
           onChange={(x) => setV({ ...v, on: x as NotificationTarget["on"] })}
         />
       </SimpleGrid>
       <Group justify="flex-end" mt="sm">
+        <Button variant="default" disabled={(v.type ?? "none") === "none"} loading={test.isPending} onClick={() => test.mutate({ body: v })}>
+          Send test
+        </Button>
         <Button type="submit" loading={save.isPending}>
           Save
         </Button>

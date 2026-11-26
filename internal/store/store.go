@@ -122,6 +122,12 @@ func KeyToken(userid, tokenid string) string   { return "/access/tokens/" + user
 func KeyPool(id string) string                 { return "/access/pools/" + id }
 func KeyBackupJob(id string) string            { return "/backup/jobs/" + id }
 
+// KeyBackupJobState is the scheduler state (api.BackupJobState) of a job
+// on one node; KeyNotifications the api.NotificationTarget (cluster-wide).
+func KeyBackupJobState(node, id string) string { return "/backup/state/" + node + "/" + id }
+
+const KeyNotifications = "/backup/notifications"
+
 // KeyAdoptRecord is WP-migrate's record of what one adoption created (kind
 // "vm" with the VMID as name, or "network"); release reads it to undo
 // exactly that.

@@ -3,7 +3,7 @@
 # Copyright (C) archmox contributors
 """Idempotence, check mode and error handling of every module against the fake daemon."""
 from ansible_collections.archmox.platform.plugins.modules import (
-    archmox_acl, archmox_adopt, archmox_apply, archmox_cluster_node, archmox_ct, archmox_info,
+    archmox_acl, archmox_adopt, archmox_apply, archmox_backup_job, archmox_cluster_node, archmox_ct, archmox_info,
     archmox_network, archmox_storage, archmox_token, archmox_user, archmox_vm, archmox_volume,
 )
 
@@ -261,3 +261,29 @@ def test_failed_task_is_reported(run_module, daemon):
     daemon.state.task_status = "error"
     r = run_module(archmox_apply, expect_fail=True, resources=dict(storages=[STORAGE]))
     assert r["code"] == "task_failed"
+
+
+# ---- backup jobs ----------------------------------------------------------
+JOB = dict(id="nightly", schedule="*-*-* 02:30", storage="local", all=True, exclude=[100],
+           retention=dict(keep_daily=7, keep_weekly=4), notes_template="{{guestname}}")
+
+
+def test_backup_job_present_absent(run_module, daemon):
+    chk = run_module(archmox_backup_job, check=True, **JOB)
+    assert chk["changed"] and "nightly" not in daemon.state.backup_jobs
+    first, second = twice(run_module, archmox_backup_job, **JOB)
+    assert first["changed"] and not second["changed"]
+    job = daemon.state.backup_jobs["nightly"]
+    assert job["managed_by"] == "ansible" and job["enabled"] is True and job["retention"]["keep_daily"] == 7
+    assert run_module(archmox_backup_job, id="nightly", schedule="weekly")["changed"]
+    daemon.state.calls[:] = []
+    r = run_module(archmox_backup_job, id="nightly", run_now=True)
+    assert r["changed"] and ("POST", "/cluster/backup/nightly/run") in daemon.state.calls
+    assert run_module(archmox_backup_job, id="nightly", state="absent")["changed"]
+    assert not run_module(archmox_backup_job, id="nightly", state="absent")["changed"]
+
+
+def test_backup_job_validation(run_module, daemon):
+    assert "needs schedule" in run_module(archmox_backup_job, expect_fail=True, id="x", storage="local", all=True)["msg"]
+    assert "mutually exclusive" in run_module(archmox_backup_job, expect_fail=True, id="x", all=True, vmids=[1])["msg"]
+    assert "keep_forever" in run_module(archmox_backup_job, expect_fail=True, id="x", retention=dict(keep_forever=1))["msg"]

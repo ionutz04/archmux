@@ -830,10 +830,22 @@ paths:
     post:
       tags: [nodes]
       operationId: refreshUpdates
+      summary: Re-run checkupdates as a task (refreshes the list; never installs anything).
       x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }
       x-archmox-owner: WP-core
       x-milestone: M7
       responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/updates/changelog:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: updateChangelog
+      summary: Packaging history (Arch GitLab commits) and local changelog of a package.
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M7
+      parameters: [ { name: name, in: query, required: true, schema: { type: string } } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PackageChangelog" } } } } }
   /nodes/{node}/tasks:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     get:
@@ -1909,6 +1921,16 @@ paths:
       x-milestone: M7
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTarget" } } } }
       responses: { "200": { $ref: "#/components/responses/Updated" } }
+  /cluster/notifications/test:
+    post:
+      tags: [backup]
+      operationId: testNotifications
+      summary: Send a test message to the stored target, or to the target in the body (try before saving).
+      x-archmox-perm: { path: /, privs: [Sys.Modify] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTarget" } } } }
+      responses: { "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTestResult" } } } } }
 
 components:
   securitySchemes:
@@ -2504,6 +2526,19 @@ components:
     PackageUpdate:
       type: object
       properties: { name: { type: string }, old: { type: string }, new: { type: string }, affects: { type: string, enum: ["", qemu, libvirt, kernel, lxc, archmox] } }
+    PackageChangelog:
+      type: object
+      properties:
+        name: { type: string }
+        base: { type: string, description: pkgbase }
+        version: { type: string, description: available version }
+        url: { type: string, description: upstream project }
+        source: { type: string, description: web page of the packaging history }
+        local: { type: string, description: "pacman -Qc of the installed package" }
+        commits:
+          type: array
+          items: { type: object, properties: { id: { type: string }, date: { type: string, format: date-time }, author: { type: string }, title: { type: string } } }
+        error: { type: string, description: why the packaging history is missing }
     ClusterOptions:
       type: object
       properties:
@@ -2770,8 +2805,14 @@ components:
         mode: { type: string, enum: [snapshot, suspend, stop] }
         compress: { type: string, enum: [none, zstd, gzip, lzo] }
         retention: { $ref: "#/components/schemas/PruneSettings" }
-        notes_template: { type: string }
+        notes_template: { type: string, description: "notes of each archive; {{guestname}} {{vmid}} {{node}} {{cluster}} are expanded" }
+        protected: { type: boolean, description: mark the archives this job writes as protected }
+        repeat_missed: { type: boolean, description: "run once after the daemon was down over a scheduled time (systemd Persistent=true)" }
         managed_by: { type: string, readOnly: true }
+        next_run: { type: string, format: date-time, readOnly: true, description: next scheduled run on the answering node }
+        last_run: { type: string, format: date-time, readOnly: true }
+        last_status: { type: string, readOnly: true, description: "OK, running, or the error" }
+        last_upid: { type: string, readOnly: true }
     BackupRequest:
       type: object
       required: [vmids, storage]
@@ -2792,10 +2833,17 @@ components:
         unique: { type: boolean }
         force: { type: boolean }
         start: { type: boolean }
+        storage_map: { type: object, additionalProperties: { type: string }, description: "source storage -> target storage; wins over storage" }
+        name: { type: string, description: new VM name / CT hostname }
     NotificationTarget:
       type: object
       properties:
-        type: { type: string, enum: [none, sendmail, webhook] }
+        type: { type: string, enum: [none, sendmail, webhook, gotify] }
         mailto: { type: string }
         webhook_url: { type: string }
-        on: { type: array, items: { type: string, enum: [backup-failed, backup-ok, updates, needs-restart, cluster] } }
+        gotify_url: { type: string }
+        gotify_token: { type: string, writeOnly: true, description: "GET returns ********** when set; PUT with that value keeps it" }
+        on: { type: array, description: matcher, items: { type: string, enum: [backup-failed, backup-ok, updates, needs-restart, cluster] } }
+    NotificationTestResult:
+      type: object
+      properties: { sent: { type: boolean }, type: { type: string }, message: { type: string, description: the error when not sent } }

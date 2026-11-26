@@ -245,7 +245,7 @@ func (m *Module) ensureCloudInit(ctx context.Context, cfg *api.VMConfig, force b
 		if storageID == "" {
 			return false, api.BadRequest("cloud-init needs a disk on an archmox storage to place its ISO")
 		}
-		name := "vm-" + cfg.VMID.String() + "-cloudinit.iso"
+		name := "vm-" + cfg.VMID.String() + "-cloudinit.raw" // dir storages accept only qcow2/raw/vmdk image names
 		volid, err = m.Storage.Alloc(ctx, storageID, cfg.VMID, name, int64(len(iso)), "raw")
 		if err != nil {
 			return false, err

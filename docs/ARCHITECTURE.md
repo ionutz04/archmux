@@ -623,6 +623,15 @@ Values are JSON encodings of the API types. Secrets are never stored in API type
 - **Events:** `GET /api/v1/events` is SSE with `event: <type>` and `data: <api.Event JSON>`. Types: `guest.status`, `guest.config`, `task.start`, `task.end`, `node.status`, `cluster.pending`, `cluster.member`, `storage.status`, `network.pending`. The UI uses it to refresh views instead of polling. Every `?types=a,b` filter is applied server-side.
 - **Stats collector (MON-01):** every 10 s it samples node (`/proc`), guests (libvirt `GetAllDomainStats`, cgroup v2 for CTs) and storage status into RRD-like ring buffers. Resolutions: 1 min × 70 h, 30 min × 35 d, 6 h × 1 y. Served by `.../rrddata?timeframe=hour|day|week|month|year`.
 
+### 14.1 Backup and restore (WP-backup, M7)
+
+- **Archive** `vzdump-<qemu|lxc>-<vmid>-<YYYY_MM_DD-HH_MM_SS>.tar[.zst|.gz|.lzo]` in `dump/` of a storage with content `backup` (volid `<storage>:backup/<file>`). Members: `archmox-backup.json` first (`api.BackupManifest`: version, type, vmid, node, time, mode, the guest config, the file list), then `disks/<slot>.qcow2` + `disks/efidisk.raw` + `tpm.tar` (VM) or `volumes/<slot>.tar` (CT rootfs and volume mount points, with container ids: tar runs in the CT's user namespace). Restorable by hand with `zstd -dc | tar x`, `qemu-img convert`, `tar xpf`. Notes and protection are the storage's `.notes`/`.protected` sidecars.
+- **VM modes** (task `vzdump`, guest lock `backup`): `snapshot` = libvirt push-mode backup job on the running domain (copy-before-write, point in time, no downtime; guest-agent fs-freeze/thaw around the job start when the agent is enabled); `suspend` = pause, backup job, resume; `stop` = clean shutdown, `qemu-img convert` of every disk, start again. Stopped VMs are always copied offline. Disks with `backup: false`, CD-ROMs and `unused*` are skipped. No QMP write is needed (§5.3).
+- **CT modes:** `snapshot`/`suspend` freeze the container (cgroup freezer) while its volumes are archived (storage snapshots are not used yet); `stop` shuts it down and starts it again.
+- **Restore** (task `qmrestore`/`vzrestore`): to a free VMID, or with `force` over a stopped guest of the same type; `storage` / `storage_map` choose target storages (raw on lvmthin/btrfs/zfs, else the archived format); `unique` regenerates MACs; the VM gets a new UUID and a regenerated cloud-init ISO; disks are allocated, then filled with `qemu-img convert -n`.
+- **Jobs** (`/cluster/backup`, store `/backup/jobs/<id>`, per-node state `/backup/state/<node>/<id>`): evaluated by archmoxd's scheduler (decision D13) with systemd calendar syntax; `node` limits a job to one node, otherwise each node backs up its own guests. Retention (`keep-last/hourly/daily/weekly/monthly/yearly`, Proxmox Backup Server semantics, protected archives never count) runs after each guest; `repeat_missed` catches up once after downtime. `POST .../prunebackups` applies the same algorithm on demand (dry run returns the marks).
+- **Notifications** (`/cluster/notifications`, store `/backup/notifications`): one target (`sendmail`, `webhook` JSON POST, `gotify`) and a matcher (`on`: backup-ok/failed, updates, needs-restart, cluster); `POST .../test` sends a test message.
+
 ## 15. Adoption / migration flow (WP-migrate)
 
 The goal is to take over `ubuntu2204`, `default` and `sportradar` **in place**: no disk copy, no restart, no device change, no network interruption.
@@ -787,6 +796,8 @@ Developer loop: `make build` (Go binaries into `bin/`), `make web`, `make test`,
 | D9 | UI port 8006 on tailscale serve, unix-socket target | 443 is taken on this host; the unix target gives SO_PEERCRED trust |
 | D10 | Adoption is metadata-only; libvirt autostart untouched by default | Zero-disruption requirement for the running VM |
 | D11 | No envelope in responses (`{"data": ...}` dropped); errors are problem+json; 202 + `{upid}` for tasks | Simpler typed clients |
+| D12 | Backup archives are archmox-native tar (+zstd) with qcow2 disks / per-volume tarballs; VM live backups use libvirt push-mode `virDomainBackupBegin` | Restorable with standard tools; no QMP writes; point-in-time copy with no guest downtime (DECISIONS.md 6) |
+| D13 | Backup jobs are scheduled by archmoxd itself (systemd calendar syntax), not by systemd timers | Jobs are replicated store documents that every node evaluates for its own guests; a timer could only call back into the daemon; nothing to generate under /etc per node; fake-clock testable |
 
 ## 22. Open questions
 

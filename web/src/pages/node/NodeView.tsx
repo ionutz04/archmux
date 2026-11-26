@@ -4,6 +4,7 @@
 import { lazy, useState } from "react";
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Code,
@@ -368,7 +369,8 @@ function DNSForm({ initial, busy, onSave }: { initial: { search?: string; dns1?:
       <TextInput label="DNS server 2" value={v.dns2 ?? ""} onChange={(e) => setV({ ...v, dns2: e.currentTarget.value })} />
       <TextInput label="DNS server 3" value={v.dns3 ?? ""} onChange={(e) => setV({ ...v, dns3: e.currentTarget.value })} />
       <Text size="xs" c="dimmed">
-        Backend: {initial.backend ?? "-"}. With Tailscale MagicDNS, 100.100.100.100 should stay first.
+        Backend: {initial.backend ?? "-"}. Saving writes an archmox drop-in for that backend (NetworkManager global DNS or systemd-resolved; no connection profile
+        is changed); clearing every field returns to the automatic configuration. With Tailscale MagicDNS, 100.100.100.100 should stay first.
       </Text>
       <Group>
         <Button loading={busy} onClick={() => onSave(v)}>
@@ -441,6 +443,7 @@ function Journal({ node }: { node: string }) {
 function Updates({ node }: { node: string }) {
   const q = $api.useQuery("get", "/nodes/{node}/updates", { params: { path: { node } } });
   const refresh = $api.useMutation("post", "/nodes/{node}/updates", useActionCallbacks({ invalidate: ["/nodes/{node}/updates"] }));
+  const [changelog, setChangelog] = useState<string | null>(null);
   const affecting = (q.data ?? []).filter((u) => u.affects);
   return (
     <Panel
@@ -472,7 +475,11 @@ function Updates({ node }: { node: string }) {
               {(q.data ?? []).length === 0 && <EmptyRow cols={4} text="System is up to date." />}
               {(q.data ?? []).map((u) => (
                 <Table.Tr key={u.name}>
-                  <Table.Td>{u.name}</Table.Td>
+                  <Table.Td>
+                    <Anchor component="button" size="sm" onClick={() => setChangelog(u.name ?? null)}>
+                      {u.name}
+                    </Anchor>
+                  </Table.Td>
                   <Table.Td>{u.old}</Table.Td>
                   <Table.Td>{u.new}</Table.Td>
                   <Table.Td>{u.affects && <Badge color="yellow" variant="light">{u.affects}</Badge>}</Table.Td>
@@ -482,7 +489,68 @@ function Updates({ node }: { node: string }) {
           </Table>
         )}
       </QueryState>
+      {changelog && <ChangelogModal node={node} name={changelog} onClose={() => setChangelog(null)} />}
     </Panel>
+  );
+}
+
+/** Packaging history (Arch GitLab) and local changelog of one package. */
+function ChangelogModal({ node, name, onClose }: { node: string; name: string; onClose: () => void }) {
+  const q = $api.useQuery("get", "/nodes/{node}/updates/changelog", { params: { path: { node }, query: { name } } });
+  return (
+    <Modal opened onClose={onClose} title={`Changelog: ${name}`} size="xl">
+      <QueryState q={q}>
+        {() => (
+          <Stack gap="xs">
+            <Text size="sm">
+              {q.data?.version && <>Available: {q.data.version}. </>}
+              {q.data?.url && (
+                <Anchor href={q.data.url} target="_blank" rel="noreferrer" size="sm">
+                  Upstream project
+                </Anchor>
+              )}
+              {q.data?.source && (
+                <>
+                  {" · "}
+                  <Anchor href={q.data.source} target="_blank" rel="noreferrer" size="sm">
+                    Packaging history ({q.data.base})
+                  </Anchor>
+                </>
+              )}
+            </Text>
+            {q.data?.error && (
+              <Alert color="gray" variant="light">
+                {q.data.error}
+              </Alert>
+            )}
+            {(q.data?.commits ?? []).length > 0 && (
+              <Table fz="sm">
+                <Table.Tbody>
+                  {(q.data?.commits ?? []).map((c) => (
+                    <Table.Tr key={c.id}>
+                      <Table.Td w={110}>{formatDate(c.date)}</Table.Td>
+                      <Table.Td>{c.title}</Table.Td>
+                      <Table.Td w={140}>
+                        <Text size="xs" c="dimmed">
+                          {c.author}
+                        </Text>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            )}
+            {q.data?.local && (
+              <ScrollArea h={240} type="auto">
+                <pre className="mono" style={{ margin: 0 }}>
+                  {q.data.local}
+                </pre>
+              </ScrollArea>
+            )}
+          </Stack>
+        )}
+      </QueryState>
+    </Modal>
   );
 }
 

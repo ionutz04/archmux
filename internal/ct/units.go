@@ -68,10 +68,7 @@ func (u *systemdUnits) Close() {
 	}
 }
 
-func (u *systemdUnits) useTemplate() bool {
-	if u.LXCPath != "/var/lib/lxc" {
-		return false
-	}
+func templateInstalled() bool {
 	for _, p := range templateUnitPaths {
 		if _, err := os.Stat(p); err == nil {
 			return true
@@ -80,12 +77,27 @@ func (u *systemdUnits) useTemplate() bool {
 	return false
 }
 
+func (u *systemdUnits) useTemplate() bool {
+	return u.LXCPath == "/var/lib/lxc" && templateInstalled()
+}
+
+// unit is the unit name of a container: the template instance, or, for a
+// transient unit next to an installed template (a development daemon with
+// its own lxc.path), "archmox-ct-<vmid>.service": systemd refuses a
+// transient unit named like an instance of an existing template.
+func (u *systemdUnits) unit(vmid api.VMID) string {
+	if !u.useTemplate() && templateInstalled() {
+		return fmt.Sprintf("archmox-ct-%d.service", vmid)
+	}
+	return UnitName(vmid)
+}
+
 func (u *systemdUnits) Start(ctx context.Context, vmid api.VMID) error {
 	c, err := u.get(ctx)
 	if err != nil {
 		return err
 	}
-	name := UnitName(vmid)
+	name := u.unit(vmid)
 	_ = c.ResetFailedUnitContext(ctx, name)
 	ch := make(chan string, 1)
 	if u.useTemplate() {
@@ -126,7 +138,7 @@ func (u *systemdUnits) ActiveState(ctx context.Context, vmid api.VMID) (string, 
 	if err != nil {
 		return "", err
 	}
-	p, err := c.GetUnitPropertyContext(ctx, UnitName(vmid), "ActiveState")
+	p, err := c.GetUnitPropertyContext(ctx, u.unit(vmid), "ActiveState")
 	if err != nil {
 		return "", err
 	}

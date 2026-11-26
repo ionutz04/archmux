@@ -439,7 +439,7 @@ func TestIntegrationLifecycle(t *testing.T) {
 	if d := cfg.Disks["virtio0"]; d.Volume != itStorage+":9001/vm-9001-disk-0.qcow2" || d.SizeB != 1<<30 {
 		t.Errorf("virtio0: %+v", d)
 	}
-	if d := cfg.Disks["sata0"]; d.Media != "cdrom" || !strings.Contains(d.Volume, "cloudinit.iso") {
+	if d := cfg.Disks["sata0"]; d.Media != "cdrom" || !strings.Contains(d.Volume, "cloudinit.raw") {
 		t.Errorf("cloud-init disk: %+v", cfg.Disks)
 	}
 	if cfg.EFIDisk == nil || !strings.Contains(cfg.EFIDisk.Volume, "efidisk") {

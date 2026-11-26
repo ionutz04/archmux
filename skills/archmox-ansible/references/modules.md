@@ -84,6 +84,19 @@ Same as `archmox_vm` plus `ostemplate` (required to create, e.g. `local:vztmpl/d
 - archmox.platform.archmox_storage: {storage: nfs-iso, type: nfs, server: 192.168.88.10, export: /srv/iso, content: [iso, vztmpl]}
 ```
 
+## archmox_backup_job
+
+`id` (required), `state` (`present`/`absent`; absent keeps the archives), `schedule` (systemd calendar: `daily`, `Mon..Fri 02:00`, `*-*-* 03:30`) and `storage` (content `backup`) required to create, `enabled`, `node` (run only there; default every node for its own guests), `all` + `exclude` or `vmids`, `mode` (`snapshot` = live, no downtime; `suspend`; `stop`), `compress` (`zstd gzip lzo none`), `retention` (`keep_last keep_hourly keep_daily keep_weekly keep_monthly keep_yearly`), `notes_template` (`{{guestname}} {{vmid}} {{node}}`), `protected`, `repeat_missed`, `run_now` (start once and wait), `owner`. archmoxd schedules jobs itself (no systemd timers).
+
+```yaml
+- archmox.platform.archmox_backup_job:
+    id: nightly
+    schedule: "*-*-* 02:30"
+    storage: local
+    all: true
+    retention: {keep_daily: 7, keep_weekly: 4}
+```
+
 ## archmox_volume
 
 `storage`, `content` (`iso vztmpl import snippets`), `filename` (all required), `state` (`present`/`absent`), `url` (the node downloads it) or `src` (file on the node to upload), `checksum` + `checksum_algorithm` (`sha256`/`sha512`), or `checksum_url` + `checksum_name` (name in a SHA256SUMS file, default the URL basename). `node` optional. Returns `volid` (`<storage>:<content>/<filename>`). Existing filename means no change and no download. `absent` is refused while a guest uses the volume.

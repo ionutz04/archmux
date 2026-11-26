@@ -55,6 +55,7 @@ class State(object):
         self.lock = threading.Lock()
         self.calls = []          # (method, path) log, for assertions
         self.storages = {}
+        self.backup_jobs = {}
         self.networks = {}
         self.users = {}
         self.groups = {}
@@ -251,12 +252,32 @@ def _rmnode(st, m, q, b):
 # ---- apply -----------------------------------------------------------
 KEYS = {"storages": ("storage", "storage"), "users": ("userid", "user"), "groups": ("groupid", "group"),
         "roles": ("roleid", "role"), "vms": ("vmid", "vm"), "cts": ("vmid", "ct"),
-        "networks": ("id", "network")}
+        "networks": ("id", "network"), "backup_jobs": ("id", "backup_job")}
 
 
 def _store_for(st, listname):
     return {"storages": st.storages, "users": st.users, "groups": st.groups, "roles": st.roles,
-            "vms": st.vms, "cts": st.cts, "networks": st.networks}[listname]
+            "vms": st.vms, "cts": st.cts, "networks": st.networks, "backup_jobs": st.backup_jobs}[listname]
+
+
+@route("GET", "/cluster/backup/([^/]+)")
+def _get_job(st, m, q, b):
+    if m.group(1) not in st.backup_jobs:
+        raise nf("backup job")
+    return st.backup_jobs[m.group(1)]
+
+
+@route("DELETE", "/cluster/backup/([^/]+)")
+def _del_job(st, m, q, b):
+    st.backup_jobs.pop(m.group(1), None)
+    return (204,)
+
+
+@route("POST", "/cluster/backup/([^/]+)/run")
+def _run_job(st, m, q, b):
+    if m.group(1) not in st.backup_jobs:
+        raise nf("backup job")
+    return TASK
 
 
 @route("POST", "/apply")
