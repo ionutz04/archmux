@@ -1,50 +1,77 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
-# Owned by WP-ansible.
-from __future__ import annotations
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+from __future__ import absolute_import, division, print_function
+
+__metaclass__ = type
 
 DOCUMENTATION = r"""
 module: archmox_apply
 short_description: Declaratively reconcile archmox resources
 description:
-  - Sends an ApplyRequest to C(POST /api/v1/apply). Check mode sends C(dry_run=true).
-  - Same schema as the C(resources) section of /etc/archmox/archmox.yaml.
+  - Sends an ApplyRequest to C(POST /api/v1/apply), the same schema as the C(resources:) section of
+    C(/etc/archmox/archmox.yaml). The server compares desired and current state, so the module is idempotent.
+  - Check mode sends C(dry_run=true) and reports the planned changes (RV(changes)) without applying them.
+  - Objects are matched by id (storage id, network node+id, userid, groupid, roleid, ACL path+type+ugid+roleid,
+    vmid). Only fields you give are compared; omitted fields stay as they are.
+  - With O(prune=true) every object whose C(managed_by) equals O(owner) and that is not listed is deleted.
+    Objects created by hand or by the config file are never pruned.
 options:
   resources:
-    description: ApplyRequest body (storages, networks, users, groups, roles, acl, vms, cts, backup_jobs).
+    description:
+      - ApplyRequest body with the lists C(storages), C(networks), C(users), C(groups), C(roles), C(acl), C(vms),
+        C(cts) and C(backup_jobs).
     type: dict
     required: true
   prune:
-    description: Delete resources owned by I(owner) that are not listed.
+    description: Delete objects owned by O(owner) that are not listed.
     type: bool
     default: false
   owner:
-    description: Value of managed_by for created/updated resources.
+    description: Value of C(managed_by) for created and updated resources.
     type: str
     default: ansible
-  api_url: {type: str, description: "https://<node>:8006; default is the local daemon socket"}
-  api_token: {type: str, description: "user@realm!tokenid=secret"}
-  api_socket: {type: str, default: /run/archmox/archmoxd.sock, description: daemon socket}
-  validate_certs: {type: bool, default: true, description: verify TLS}
-  timeout: {type: int, default: 600, description: task wait timeout (s)}
+extends_documentation_fragment:
+  - archmox.platform.archmox
+author: archmox (@archmox)
 """
 
 EXAMPLES = r"""
-- name: Storages and admin group
+- name: Storages, a group and its rights
   archmox.platform.archmox_apply:
     resources:
       storages:
-        - {storage: local, type: dir, path: /var/lib/archmox/storage/local, content: [images, iso, vztmpl, backup, snippets, rootdir]}
-      groups: [{groupid: admins}]
-      acl: [{path: /, type: group, ugid: admins, roleid: Administrator, propagate: true}]
+        - {storage: local, type: dir, path: /var/lib/archmox/storage/local,
+           content: [images, iso, vztmpl, backup, snippets, rootdir, import]}
+      groups: [{groupid: operators}]
+      acl:
+        - {path: /vms, type: group, ugid: operators, roleid: VMUser, propagate: true}
 """
 
 RETURN = r"""
-changes: {description: list of ApplyChange, returned: always, type: list}
+changes:
+  description: ApplyChange list (kind, id, action create/update/delete/noop, fields, pending).
+  returned: always
+  type: list
+  elements: dict
 """
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.archmox.platform.plugins.module_utils.archmox import ARGSPEC, ArchmoxError, Client
+from ansible_collections.archmox.platform.plugins.module_utils.archmox import ARGSPEC, apply_diff, run
+
+LISTS = ("storages", "networks", "users", "groups", "roles", "acl", "vms", "cts", "backup_jobs")
+
+
+def work(module, client):
+    res = module.params["resources"]
+    unknown = [k for k in res if k not in LISTS]
+    if unknown:
+        module.fail_json(msg="unknown resource list(s): %s (valid: %s)" % (", ".join(sorted(unknown)), ", ".join(LISTS)))
+    result = client.apply(res, module.check_mode, owner=module.params["owner"], prune=module.params["prune"])
+    changes = result.get("changes", [])
+    real = [c for c in changes if c.get("action") != "noop"]
+    module.exit_json(changed=bool(result.get("changed", bool(real))), changes=changes, diff=apply_diff(real))
 
 
 def main():
@@ -52,19 +79,7 @@ def main():
                 owner=dict(type="str", default="ansible"))
     spec.update(ARGSPEC)
     module = AnsibleModule(argument_spec=spec, supports_check_mode=True)
-    body = dict(module.params["resources"])
-    body.update(dry_run=module.check_mode, prune=module.params["prune"], owner=module.params["owner"])
-    client = Client(module.params)
-    try:
-        _, result = client.request("POST", "/apply", body)
-        if result and result.get("upid") and not module.check_mode:
-            client.wait_task(result["upid"])
-    except ArchmoxError as e:
-        module.fail_json(msg=str(e), code=e.code, fields=e.fields)
-    changes = (result or {}).get("changes", [])
-    diff = {"before": "", "after": "\n".join(
-        f"{c['action']} {c['kind']}/{c['id']} {c.get('fields', '')}" for c in changes if c["action"] != "noop")}
-    module.exit_json(changed=bool((result or {}).get("changed")), changes=changes, diff=diff)
+    run(module, lambda client: work(module, client))
 
 
 if __name__ == "__main__":

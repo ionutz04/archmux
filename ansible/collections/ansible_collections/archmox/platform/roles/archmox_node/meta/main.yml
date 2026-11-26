@@ -1,8 +1,11 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
 galaxy_info:
   role_name: archmox_node
   author: archmox
   description: Install and configure an archmox node on Arch Linux
-  license: GPL-3.0-or-later
+  license: AGPL-3.0-or-later
   min_ansible_version: "2.16"
   platforms: [{name: ArchLinux, versions: [all]}]
 dependencies: []

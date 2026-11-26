@@ -1,0 +1,7 @@
+---
+# Collections the playbooks and the role need besides archmox.platform.
+collections:
+  - name: community.general     # pacman, ufw modules
+    version: ">=10.0.0"
+  - name: ansible.posix
+    version: ">=1.5.0"

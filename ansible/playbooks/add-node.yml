@@ -1,0 +1,70 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Plug-and-play: add a NEW node to the cluster.
+#
+#   1. Put the node in the inventory (group archmox_extra), reachable by SSH.
+#   2. Tailnet policy (admin console, once): tag:archmox exists and your auth key may use it.
+#   3. Run (check first):
+#        ansible/run.sh -K --check -e new_node=node2 playbooks/add-node.yml
+#        ansible/run.sh -K -e new_node=node2 -e @secrets.yml playbooks/add-node.yml
+#      secrets.yml (Ansible Vault) holds: archmox_tailscale_authkey: tskey-auth-...
+#      (a reusable/ephemeral key that is allowed to advertise tag:archmox). Without a key the
+#      node must already be logged in to the tailnet with that tag.
+#
+# What happens: play 1 installs the package, writes archmox.yaml, starts the daemon
+# (and joins the tailnet WITH the tag if the node is not logged in yet and a key is given).
+# Play 2 opens tcp/8007 on tailscale0 in ufw on the primary (only that rule), waits for the
+# node to be discovered, and accepts it. A fresh node accepts the invitation automatically.
+# Set archmox_auto_accept (role var) on the primary to skip the explicit accept.
+#
+# Tag pitfall: an untagged node is not discovered. `tailscale up --advertise-tags=tag:archmox`
+# needs tagOwners in the tailnet policy, and re-running `tailscale up` on an already logged-in
+# node would drop other settings, so the role only runs it when the node is NOT logged in.
+- name: Install archmox on the new node
+  hosts: "{{ new_node }}"
+  become: true
+  vars:
+    archmox_cluster_open_port: true
+    archmox_pkg_file: >-
+      {{ archmox_pkg_file_override | default(
+           lookup('ansible.builtin.fileglob', playbook_dir ~ '/../../packaging/archmox-*.pkg.tar.zst', wantlist=True)
+           | default([], true) | sort | last | default('', true)) }}
+  roles:
+    - role: archmox.platform.archmox_node
+
+- name: Accept the node on the primary
+  hosts: archmox_primary
+  become: true
+  vars:
+    archmox_cluster_port: 8007
+  tasks:
+    - name: Allow the cluster port on tailscale0 (needed from the second node on)
+      community.general.ufw:
+        rule: allow
+        direction: in
+        interface: tailscale0
+        port: "{{ archmox_cluster_port | string }}"
+        proto: tcp
+        comment: archmox cluster
+      when: archmox_cluster_open_port | default(true) | bool
+
+    - name: Accept the node (waits for tailnet discovery, then joins)
+      archmox.platform.archmox_cluster_node:
+        name: "{{ hostvars[new_node].archmox_node_name | default(new_node | lower) }}"
+        state: accepted
+        wait_for_pending: 180
+        timeout: 600
+
+    - name: Read the members
+      archmox.platform.archmox_info:
+        gather: [members]
+      register: info
+
+    - name: Verify the node joined
+      ansible.builtin.assert:
+        that: (hostvars[new_node].archmox_node_name | default(new_node | lower)) in (info.members | map(attribute='node') | list)
+        success_msg: "{{ new_node }} is a cluster member"
+        fail_msg: "{{ new_node }} did not join; see archmox_info pending and tasks"
+      when: not ansible_check_mode

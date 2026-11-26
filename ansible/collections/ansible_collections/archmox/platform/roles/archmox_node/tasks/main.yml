@@ -1,16 +1,87 @@
-# Owned by WP-ansible. Skeleton: install, configure, enable, apply.
-- name: Copy the archmox package to the node
-  ansible.builtin.copy:
-    src: "{{ archmox_pkg_file }}"
-    dest: "/var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
-    mode: "0644"
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Install and configure one archmox node. Safe to re-run (idempotent). Needs
+# become. Never touches libvirt guests, Docker, NetworkManager, or the
+# Tailscale login/policy of a node that is already logged in; the only
+# Tailscale state it can change is archmox's own serve port, and only when
+# archmox_serve_enabled / archmox_serve_remove ask for it.
+
+- name: Check the target is Arch Linux
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Archlinux'
+    fail_msg: "archmox runs on Arch Linux only (found {{ ansible_facts['os_family'] }})"
+    quiet: true
+
+# ---- package --------------------------------------------------------------
+- name: Query the installed archmox version
+  ansible.builtin.command: pacman -Q archmox
+  register: archmox_pacman_q
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Work out the version of the package file
+  ansible.builtin.set_fact:
+    archmox_pkg_version: >-
+      {{ (archmox_pkg_file | basename) | regex_replace('^archmox-(.+)-[^-]+\.pkg\.tar\.[a-z]+$', '\1') }}
+    archmox_installed_version: "{{ (archmox_pacman_q.stdout | default('')).split(' ')[-1] if archmox_pacman_q.rc == 0 else '' }}"
   when: archmox_pkg_file | length > 0
 
-- name: Install archmox (pulls in libvirt, swtpm, lxc, ... from the repos)
-  community.general.pacman:
-    name: "/var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
-    state: present
-  when: archmox_pkg_file | length > 0
+- name: Fail when archmox is missing and no package file was given
+  ansible.builtin.fail:
+    msg: >-
+      archmox is not installed on {{ inventory_hostname }}. Build it (cd packaging && makepkg -f) and set
+      archmox_pkg_file to the archmox-*.pkg.tar.zst path.
+  when: archmox_pkg_file | length == 0 and archmox_pacman_q.rc != 0
+
+- name: Install the package (pacman -U; runtime dependencies come from the repos)
+  when: archmox_pkg_file | length > 0 and archmox_pkg_version != archmox_installed_version
+  block:
+    - name: Copy the package file to the node
+      ansible.builtin.copy:
+        src: "{{ archmox_pkg_file }}"
+        dest: "/var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install archmox
+      ansible.builtin.command: "pacman -U --noconfirm /var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
+      changed_when: true
+
+- name: Work out whether the units and the daemon exist yet
+  ansible.builtin.set_fact:
+    # In check mode before the first install there is nothing to start or query.
+    archmox_runtime_ready: "{{ not ansible_check_mode or archmox_pacman_q.rc == 0 }}"
+
+# ---- tailnet login for a brand new node (opt-in) ----------------------------
+- name: Join the tailnet with a tagged auth key (only if not logged in yet)
+  when: archmox_tailscale_authkey | length > 0
+  block:
+    - name: Read the Tailscale state
+      ansible.builtin.command: tailscale status --json --peers=false
+      register: archmox_ts_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: tailscale up (never runs on a node that is already logged in)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tailscale', 'up', '--auth-key=' ~ archmox_tailscale_authkey,
+              '--advertise-tags=' ~ (archmox_tailscale_tags | join(',')),
+              '--hostname=' ~ archmox_node_name] + archmox_tailscale_extra_args }}
+      no_log: true
+      changed_when: true
+      when: >-
+        archmox_ts_status.rc != 0 or
+        (archmox_ts_status.stdout | from_json).BackendState | default('') in ['NeedsLogin', 'NoState', 'Stopped']
+
+# ---- config ----------------------------------------------------------------
+- name: Build the effective archmox.yaml
+  ansible.builtin.include_tasks: render.yml
 
 - name: Write /etc/archmox/archmox.yaml
   ansible.builtin.template:
@@ -20,22 +91,51 @@
     group: archmox
     mode: "0640"
     validate: /usr/bin/archmoxd check --config %s
+  when: archmox_runtime_ready | bool
   notify: Reload archmoxd
 
-- name: Enable archmox services
+# ---- services ---------------------------------------------------------------
+- name: Enable and start the archmox services
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
   loop: "{{ archmox_enable_services }}"
+  when: archmox_runtime_ready | bool
 
+- name: Flush handlers so a config change is loaded before the API is used
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the daemon socket
+  ansible.builtin.wait_for:
+    path: /run/archmox/archmoxd.sock
+    timeout: "{{ archmox_socket_wait }}"
+    state: present
+  when: not ansible_check_mode
+
+- name: Smoke test, ask the daemon for its version
+  archmox.platform.archmox_info:
+    gather: [version]
+  register: archmox_version
+  when: not ansible_check_mode
+
+# ---- tailscale serve (only the archmox port) -----------------------------------
 - name: Publish the UI on the tailnet (tailscale serve, archmox port only)
   ansible.builtin.systemd_service:
     name: archmox-serve
-    enabled: "{{ archmox_serve_enabled }}"
-    state: "{{ 'started' if archmox_serve_enabled else 'stopped' }}"
+    enabled: true
+    state: started
+  when: archmox_serve_enabled | bool and archmox_runtime_ready | bool
 
-- name: Allow the cluster port on tailscale0 (ufw)
+- name: Unpublish the UI (removes only the archmox serve port)
+  ansible.builtin.systemd_service:
+    name: archmox-serve
+    enabled: false
+    state: stopped
+  when: archmox_serve_remove | bool and not (archmox_serve_enabled | bool) and archmox_runtime_ready | bool
+
+# ---- ufw: cluster port on tailscale0 (the only ufw change) -------------------
+- name: Allow the cluster port on tailscale0
   community.general.ufw:
     rule: allow
     direction: in
@@ -43,11 +143,12 @@
     port: "{{ archmox_cluster_port | string }}"
     proto: tcp
     comment: archmox cluster
-  when: archmox_cluster_open_port
+  when: archmox_cluster_open_port | bool
 
+# ---- declarative resources ------------------------------------------------------
 - name: Apply declarative resources
   archmox.platform.archmox_apply:
     resources: "{{ archmox_resources }}"
     prune: "{{ archmox_resources_prune }}"
     owner: ansible
-  when: archmox_resources | length > 0
+  when: archmox_resources | length > 0 and archmox_runtime_ready | bool

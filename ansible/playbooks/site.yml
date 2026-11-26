@@ -1,10 +1,29 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Install/refresh archmox on every node in the "archmox" group and reconcile
+# the base resources. Idempotent. ALWAYS run with --check --diff first:
+#   ansible/run.sh -K --check --diff playbooks/site.yml
+#   ansible/run.sh -K playbooks/site.yml
+#
+# Build the package first: cd packaging && makepkg -f  (the newest
+# packaging/archmox-*.pkg.tar.zst is used unless archmox_pkg_file_override is set).
+# Publishing the UI changes Tailscale serve state, so it is opt-in:
+#   -e archmox_serve_enabled=true      (adds ONLY port 8006)
 - name: archmox nodes
   hosts: archmox
+  become: true
   roles:
     - role: archmox.platform.archmox_node
       vars:
-        archmox_pkg_file: "{{ playbook_dir }}/../../packaging/{{ lookup('ansible.builtin.fileglob', playbook_dir + '/../../packaging/archmox-*.pkg.tar.zst', wantlist=True) | last | basename }}"
+        archmox_pkg_file: >-
+          {{ archmox_pkg_file_override | default(
+               lookup('ansible.builtin.fileglob', playbook_dir ~ '/../../packaging/archmox-*.pkg.tar.zst', wantlist=True)
+               | default([], true) | sort | last | default('', true)) }}
         archmox_resources:
           storages:
-            - {storage: local, type: dir, path: /var/lib/archmox/storage/local,
-               content: [images, rootdir, iso, vztmpl, backup, snippets]}
+            - storage: local
+              type: dir
+              path: /var/lib/archmox/storage/local
+              content: [images, rootdir, iso, vztmpl, backup, snippets, import]
