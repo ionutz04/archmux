@@ -7,7 +7,8 @@
 #   WARNING  the spec lists an operation that is not implemented yet
 #
 # Path parameter names are ignored ({vmid} == {id}); spec paths under
-# /peer/ are the cluster port API and are not served under /api/v1.
+# /peer/ and operations tagged "peer" (the forwarded /api/v1/{path}) are
+# the cluster port API and are not served under /api/v1.
 #
 # Usage: scripts/route-drift.sh [--routes FILE] [--spec FILE] [--quiet]
 #   --routes FILE  use a saved `archmoxd routes` listing instead of running it
@@ -57,7 +58,9 @@ for path, ops in (spec.get("paths") or {}).items():
     if path.startswith("/peer/"):
         continue
     for m in ops:
-        if m in methods:
+        # Operations tagged "peer" are served on the cluster port only
+        # (e.g. /api/v1/{path}, the forwarded API), never under /api/v1.
+        if m in methods and "peer" not in (ops[m].get("tags") or []):
             in_spec[(m.upper(), norm(path))] = path
 
 implemented = {}

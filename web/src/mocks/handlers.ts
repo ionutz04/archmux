@@ -717,7 +717,18 @@ export const handlers = [
       { name: "htop", old: "3.4.1-1", new: "3.4.2-1", affects: "" },
     ]),
   )),
-  http.post(`${B}/nodes/:node/updates`, authed(() => task(startTask("aptupdate", NODE, ["checkupdates", "3 updates available"])))),
+  http.post(`${B}/nodes/:node/updates`, authed(() => task(startTask("updatecheck", NODE, ["checkupdates", "3 updates available"])))),
+  http.get(`${B}/nodes/:node/updates/changelog`, authed(({ request }) => {
+    const name = new URL(request.url).searchParams.get("name") ?? "";
+    return json({
+      name,
+      base: name,
+      version: "1.0-1",
+      url: "https://example.org",
+      source: `https://gitlab.archlinux.org/archlinux/packaging/packages/${name}/-/commits/main`,
+      commits: [{ id: "abc1234", date: "2026-11-20T10:00:00Z", author: "packager", title: "upgpkg: 1.0-1" }],
+    });
+  })),
   http.get(
     `${B}/nodes/:node/tasks`,
     authed(({ request }) => {
@@ -1662,6 +1673,7 @@ export const handlers = [
       return updated();
     }),
   ),
+  http.post(`${B}/cluster/notifications/test`, authed(() => json({ sent: true, type: db.notifications.type ?? "none" }))),
 
   // Anything else under /api/v1 is not implemented by the mock.
   http.all(`${B}/*`, ({ request }) => problem(501, "not_supported", `mock: ${request.method} ${new URL(request.url).pathname} not implemented`)),

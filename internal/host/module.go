@@ -42,15 +42,25 @@ func execRunner(ctx context.Context, name string, args ...string) ([]byte, error
 	return cmd.CombinedOutput()
 }
 
+// slowRunner is execRunner without the 30 s limit (the caller's context
+// bounds it), for checkupdates.
+func slowRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return cmd.CombinedOutput()
+}
+
 type Module struct {
 	server.NopModule
 	deps *server.Deps
 
 	// Overridable for tests.
-	FS     ProcFS
-	Run    Runner
-	Env    Env
-	NoLoop bool // don't start the collector goroutine
+	FS  ProcFS
+	Run Runner
+	// RunSlow runs long commands (checkupdates); the caller sets a timeout.
+	RunSlow Runner
+	Env     Env
+	NoLoop  bool // don't start the collector goroutine
 
 	// LookupUser and ShellArgv are overridable for tests (host shell).
 	LookupUser func(name string) (*user.User, error)
@@ -78,7 +88,7 @@ type Module struct {
 }
 
 func NewModule() *Module {
-	return &Module{NopModule: server.NopModule{ModName: "host"}, FS: ProcFS{Root: "/"}, Run: execRunner, Env: HostEnv(),
+	return &Module{NopModule: server.NopModule{ModName: "host"}, FS: ProcFS{Root: "/"}, Run: execRunner, RunSlow: slowRunner, Env: HostEnv(),
 		LookupUser: user.Lookup, ShellArgv: defaultShellArgv, sleep: sleepCtx, prevCounters: map[string]counters{}, guestRRD: NewRRDSet()}
 }
 
@@ -174,6 +184,10 @@ func (m *Module) Routes(r server.Router) {
 	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/services/{service}/{action}", NodeLocal: true, Perm: audit(auth.SysModify), Summary: "start/stop/restart/reload an allow-listed unit", Handler: m.serviceAction})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/journal", NodeLocal: true, Perm: audit(auth.SysSyslog), Summary: "journal lines", Handler: m.journal})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/dns", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "resolver configuration", Handler: m.dns})
+	r.Add(server.Route{Method: "PUT", Pattern: "/nodes/{node}/dns", NodeLocal: true, Perm: audit(auth.SysModify), Summary: "set the resolver configuration (backend drop-in)", Handler: m.setDNS})
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/updates", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "pending pacman updates (checkupdates)", Handler: m.listUpdates})
+	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/updates", NodeLocal: true, Perm: audit(auth.SysModify), Summary: "refresh the update list (never upgrades)", Handler: m.refreshUpdates})
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/updates/changelog", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "packaging history of a package", Handler: m.changelog})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/time", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "time zone and NTP state", Handler: m.getTime})
 	r.Add(server.Route{Method: "PUT", Pattern: "/nodes/{node}/time", NodeLocal: true, Perm: audit(auth.SysModify), Summary: "set the time zone", Handler: m.setTimezone})
 }
@@ -499,22 +513,6 @@ func ParseResolvConf(b []byte) DNSConfig {
 		}
 	}
 	return c
-}
-
-func (m *Module) dns(*server.Request) (any, error) {
-	path := filepath.Join(m.FS.Root, "etc/resolv.conf")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	c := ParseResolvConf(b)
-	c.Backend = "file"
-	if target, err := os.Readlink(path); err == nil && strings.Contains(target, "systemd/resolve") {
-		c.Backend = "resolved"
-	} else if strings.Contains(string(b), "NetworkManager") {
-		c.Backend = "networkmanager"
-	}
-	return c, nil
 }
 
 // TimeInfo is the body of GET /nodes/{node}/time.

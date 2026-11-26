@@ -1,8 +1,9 @@
 plugins/modules/archmox_acl.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_adopt.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_apply.py validate-modules:missing-gplv3-license
-plugins/modules/archmox_ct.py validate-modules:missing-gplv3-license
+plugins/modules/archmox_backup_job.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_cluster_node.py validate-modules:missing-gplv3-license
+plugins/modules/archmox_ct.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_info.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_network.py validate-modules:missing-gplv3-license
 plugins/modules/archmox_storage.py validate-modules:missing-gplv3-license

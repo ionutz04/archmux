@@ -11,6 +11,7 @@ Ansible collection for archmox (AGPL-3.0-or-later). Part of the archmox repo; se
 | module | `archmox_apply` | declarative reconcile of the whole `resources:` tree (`POST /apply`) |
 | module | `archmox_vm`, `archmox_ct` | guest lifecycle (create, reconfigure, start, stop, restart, delete) |
 | module | `archmox_storage`, `archmox_volume` | storage definitions; ISO/template/cloud-image volumes |
+| module | `archmox_backup_job` | scheduled backup jobs (schedule, selection, mode, retention, notes, protection; optional run now) |
 | module | `archmox_network` | bridges, bonds, VLANs, libvirt networks (apply with auto-revert) |
 | module | `archmox_user`, `archmox_acl`, `archmox_token` | users, permissions, API tokens |
 | module | `archmox_cluster_node` | accept/reject/remove cluster nodes |

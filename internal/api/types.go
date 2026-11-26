@@ -969,7 +969,83 @@ type BackupJob struct {
 	Compress  string        `json:"compress"` // none | zstd | gzip | lzo
 	Retention PruneSettings `json:"retention"`
 	Notes     string        `json:"notes_template,omitempty"`
-	ManagedBy string        `json:"managed_by,omitempty"`
+	// Protected marks the archives this job writes as protected (prune and
+	// delete skip them).
+	Protected bool `json:"protected,omitempty"`
+	// RepeatMissed runs a job once after the daemon was down over a
+	// scheduled time (systemd Persistent=true semantics).
+	RepeatMissed bool   `json:"repeat_missed,omitempty"`
+	ManagedBy    string `json:"managed_by,omitempty"`
+	// Read-only state of this node's scheduler (never stored with the job).
+	NextRun    *time.Time `json:"next_run,omitempty"`
+	LastRun    *time.Time `json:"last_run,omitempty"`
+	LastStatus string     `json:"last_status,omitempty"` // OK | error text
+	LastUPID   UPID       `json:"last_upid,omitempty"`
+}
+
+// BackupJobState is the per-node scheduler state of a job
+// (store.KeyBackupJobState).
+type BackupJobState struct {
+	LastRun    time.Time `json:"last_run"`
+	LastStatus string    `json:"last_status,omitempty"`
+	LastUPID   UPID      `json:"last_upid,omitempty"`
+}
+
+// BackupManifest is archmox-backup.json, the first member of every
+// archmox backup archive (vzdump-{qemu,lxc}-<vmid>-<time>.tar[.zst|.gz]).
+type BackupManifest struct {
+	Version int       `json:"version"` // 1
+	Type    GuestType `json:"type"`    // qemu | lxc
+	VMID    VMID      `json:"vmid"`
+	Node    string    `json:"node"`
+	Time    time.Time `json:"time"`
+	Mode    string    `json:"mode"`
+	// Exactly one of VM / CT is set: the guest config at backup time.
+	VM    *VMConfig    `json:"vm,omitempty"`
+	CT    *CTConfig    `json:"ct,omitempty"`
+	Files []BackupFile `json:"files"`
+	Notes string       `json:"notes,omitempty"`
+	Tool  string       `json:"tool,omitempty"` // archmox version
+}
+
+// BackupFile is one disk image (VM) or volume tarball (CT) in an archive.
+type BackupFile struct {
+	Slot   string `json:"slot"`   // virtio0, efidisk, rootfs, mp0
+	Name   string `json:"name"`   // member name: disks/virtio0.qcow2, volumes/rootfs.tar
+	Format string `json:"format"` // qcow2 | raw | tar
+	Size   int64  `json:"size"`   // virtual size (disks) or volume size (CT; 0 = unlimited)
+	Volume string `json:"volume"` // source volid
+}
+
+// NotificationTarget is the cluster-wide alerting target (NTF-01).
+type NotificationTarget struct {
+	Type       string `json:"type"` // none | sendmail | webhook | gotify
+	MailTo     string `json:"mailto,omitempty"`
+	WebhookURL string `json:"webhook_url,omitempty"`
+	GotifyURL  string `json:"gotify_url,omitempty"`
+	// GotifyToken is write-only: GET returns "**********" when one is set;
+	// a PUT with that value keeps the stored token.
+	GotifyToken string `json:"gotify_token,omitempty"`
+	// On is the matcher: the events that are sent.
+	On []string `json:"on,omitempty"` // backup-failed | backup-ok | updates | needs-restart | cluster
+}
+
+// Notification is one message sent to the target.
+type Notification struct {
+	Event    string    `json:"event"`    // backup-failed | backup-ok | updates | needs-restart | cluster | test
+	Severity string    `json:"severity"` // info | warning | error
+	Title    string    `json:"title"`
+	Message  string    `json:"message"`
+	Node     string    `json:"node"`
+	Time     time.Time `json:"time"`
+}
+
+// PackageUpdate is one pending pacman update (GET /nodes/{node}/updates).
+type PackageUpdate struct {
+	Name    string `json:"name"`
+	Old     string `json:"old"`
+	New     string `json:"new"`
+	Affects string `json:"affects,omitempty"` // "" | qemu | libvirt | kernel | lxc | archmox
 }
 
 type PruneSettings struct {
@@ -997,6 +1073,11 @@ type RestoreRequest struct {
 	Unique  bool   `json:"unique,omitempty"` // regenerate MACs
 	Force   bool   `json:"force,omitempty"`  // overwrite an existing guest
 	Start   bool   `json:"start,omitempty"`
+	// StorageMap maps a source storage (of a disk or volume in the
+	// archive) to a target storage; it wins over Storage for those storages.
+	StorageMap map[string]string `json:"storage_map,omitempty"`
+	// Name overrides the VM name / CT hostname of the restored guest.
+	Name string `json:"name,omitempty"`
 }
 
 // ---------------------------------------------------------------- Declarative apply

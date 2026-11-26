@@ -2,7 +2,7 @@
 // Copyright (C) archmox contributors
 
 import { useState } from "react";
-import { Button, Group, Modal, NumberInput, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Badge, Button, Group, Modal, NumberInput, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { IconCloudUpload } from "@tabler/icons-react";
 import { $api } from "../../api/client";
 import type { BackupRequest } from "../../api/types";
@@ -61,7 +61,14 @@ function BackupRows({ node, storage, vmid, onRestore }: { node: string; storage:
           <Table.Td>{storage}</Table.Td>
           <Table.Td>{formatDate(v.ctime)}</Table.Td>
           <Table.Td>{formatBytes(v.size)}</Table.Td>
-          <Table.Td>{v.notes}</Table.Td>
+          <Table.Td>
+            {v.protected && (
+              <Badge size="xs" color="orange" variant="light" mr={4}>
+                protected
+              </Badge>
+            )}
+            {v.notes}
+          </Table.Td>
           <Table.Td>
             <Button size="xs" variant="default" onClick={() => onRestore(v.volid ?? "")}>
               Restore
@@ -103,8 +110,10 @@ export function BackupNowDialog({ node, vmids, onClose }: { node: string; vmids:
 }
 
 export function RestoreDialog({ node, archive, defaultVmid, onClose }: { node: string; archive: string; defaultVmid?: number; onClose: () => void }) {
-  const storages = useStorageOptions("images", node);
+  const isCT = /vzdump-lxc-/.test(archive);
+  const storages = useStorageOptions(isCT ? "rootdir" : "images", node);
   const [vmid, setVmid] = useState<number | string>(defaultVmid ?? "");
+  const [name, setName] = useState("");
   const [storage, setStorage] = useState<string | null>(null);
   const [unique, setUnique] = useState(false);
   const [force, setForce] = useState(false);
@@ -115,12 +124,13 @@ export function RestoreDialog({ node, archive, defaultVmid, onClose }: { node: s
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          run.mutate({ params: { path: { node } }, body: { archive, vmid: Number(vmid), storage: storage ?? undefined, unique, force, start } });
+          run.mutate({ params: { path: { node } }, body: { archive, vmid: Number(vmid), name: name || undefined, storage: storage ?? undefined, unique, force, start } });
         }}
       >
         <Stack>
           <TextInput label="Archive" readOnly value={archive} />
           <NumberInput label="Target VMID" required min={100} value={vmid} onChange={setVmid} />
+          <TextInput label={isCT ? "Hostname" : "Name"} placeholder="From backup configuration" value={name} onChange={(e) => setName(e.currentTarget.value)} />
           <Select label="Target storage" placeholder="From backup configuration" clearable data={storages} value={storage} onChange={setStorage} />
           <Switch label="Unique (regenerate MAC addresses)" checked={unique} onChange={(e) => setUnique(e.currentTarget.checked)} />
           <Switch label="Overwrite existing guest with this VMID" color="red" checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />

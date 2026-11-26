@@ -990,7 +990,27 @@ export interface paths {
         /** Pending pacman updates (checkupdates), flagged when they affect qemu/libvirt/kernel/archmox. */
         get: operations["listUpdates"];
         put?: never;
+        /** Re-run checkupdates as a task (refreshes the list; never installs anything). */
         post: operations["refreshUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nodes/{node}/updates/changelog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node: components["parameters"]["node"];
+            };
+            cookie?: never;
+        };
+        /** Packaging history (Arch GitLab commits) and local changelog of a package. */
+        get: operations["updateChangelog"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2772,6 +2792,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cluster/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test message to the stored target, or to the target in the body (try before saving). */
+        post: operations["testNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3390,6 +3427,28 @@ export interface components {
             /** @enum {string} */
             affects?: "" | "qemu" | "libvirt" | "kernel" | "lxc" | "archmox";
         };
+        PackageChangelog: {
+            name?: string;
+            /** @description pkgbase */
+            base?: string;
+            /** @description available version */
+            version?: string;
+            /** @description upstream project */
+            url?: string;
+            /** @description web page of the packaging history */
+            source?: string;
+            /** @description pacman -Qc of the installed package */
+            local?: string;
+            commits?: {
+                id?: string;
+                /** Format: date-time */
+                date?: string;
+                author?: string;
+                title?: string;
+            }[];
+            /** @description why the packaging history is missing */
+            error?: string;
+        };
         ClusterOptions: {
             keyboard?: string;
             /** @enum {string} */
@@ -3714,8 +3773,23 @@ export interface components {
             /** @enum {string} */
             compress?: "none" | "zstd" | "gzip" | "lzo";
             retention?: components["schemas"]["PruneSettings"];
+            /** @description notes of each archive; {{guestname}} {{vmid}} {{node}} {{cluster}} are expanded */
             notes_template?: string;
+            /** @description mark the archives this job writes as protected */
+            protected?: boolean;
+            /** @description run once after the daemon was down over a scheduled time (systemd Persistent=true) */
+            repeat_missed?: boolean;
             readonly managed_by?: string;
+            /**
+             * Format: date-time
+             * @description next scheduled run on the answering node
+             */
+            readonly next_run?: string;
+            /** Format: date-time */
+            readonly last_run?: string;
+            /** @description OK, running, or the error */
+            readonly last_status?: string;
+            readonly last_upid?: string;
         };
         BackupRequest: {
             vmids: number[];
@@ -3740,13 +3814,29 @@ export interface components {
             unique?: boolean;
             force?: boolean;
             start?: boolean;
+            /** @description source storage -> target storage; wins over storage */
+            storage_map?: {
+                [key: string]: string;
+            };
+            /** @description new VM name / CT hostname */
+            name?: string;
         };
         NotificationTarget: {
             /** @enum {string} */
-            type?: "none" | "sendmail" | "webhook";
+            type?: "none" | "sendmail" | "webhook" | "gotify";
             mailto?: string;
             webhook_url?: string;
+            gotify_url?: string;
+            /** @description GET returns ********** when set; PUT with that value keeps it */
+            gotify_token?: string;
+            /** @description matcher */
             on?: ("backup-failed" | "backup-ok" | "updates" | "needs-restart" | "cluster")[];
+        };
+        NotificationTestResult: {
+            sent?: boolean;
+            type?: string;
+            /** @description the error when not sent */
+            message?: string;
         };
     };
     responses: {
@@ -5652,6 +5742,30 @@ export interface operations {
         requestBody?: never;
         responses: {
             202: components["responses"]["Task"];
+        };
+    };
+    updateChangelog: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path: {
+                node: components["parameters"]["node"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageChangelog"];
+                };
+            };
         };
     };
     listTasks: {
@@ -8529,6 +8643,30 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["Updated"];
+        };
+    };
+    testNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotificationTarget"];
+            };
+        };
+        responses: {
+            /** @description result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTestResult"];
+                };
+            };
         };
     };
 }

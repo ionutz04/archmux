@@ -1,0 +1,45 @@
+# WP-backup test daemon: `sudo ./bin/archmoxd daemon --config dev/backup.yaml`
+# Everything lives under /var/lib/archmox-test and /tmp/archmox-backup;
+# guests are amx-test-<vmid> with VMIDs 9000-9199 (docs/WORKPLAN.md §1.4).
+version: 1
+node:
+  name: amxbak
+  vmid_range: [9000, 9199]
+paths:
+  state_dir: /var/lib/archmox-test/backup-state
+  run_dir: /tmp/archmox-backup
+listen:
+  socket: /tmp/archmox-backup/archmoxd.sock
+  proxy_socket: /tmp/archmox-backup/proxy.sock
+  http: 127.0.0.1:18016
+  cluster_port: 18017
+tailscale:
+  serve:
+    enabled: false
+cluster:
+  discovery:
+    enabled: false
+auth:
+  tailscale:
+    users:                       # a fake login for UI tests through the proxy socket
+      - login: amxtest@example.org
+        roles: [Administrator]
+        path: /
+libvirt:
+  domain_prefix: amx-test-
+  backup_dir: /var/lib/archmox-test/backup-state/backup/libvirt-xml
+lxc:
+  path: /var/lib/archmox-test/backup-lxc
+network:
+  ufw_allow_bridges: false
+  docker_compat: off
+resources:
+  storages:
+    - storage: amxtest
+      type: dir
+      path: /var/lib/archmox-test/backup-store
+      content: [images, rootdir, iso, vztmpl, backup, snippets, import]
+    - storage: amxtest2
+      type: dir
+      path: /var/lib/archmox-test/backup-store2
+      content: [images, rootdir, backup]
