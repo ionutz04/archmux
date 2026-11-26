@@ -126,7 +126,7 @@ func (m *Module) tarVolume(ctx context.Context, src, dst string, rootfs bool, im
 		if !ok {
 			return fmt.Errorf("runner can't run commands in a user namespace")
 		}
-		err = ur.RunUserns(ctx, *im, f, &errb, "tar", args...)
+		err = ur.RunUserns(ctx, *im, nil, f, &errb, "tar", args...)
 	}
 	if err != nil {
 		return fmt.Errorf("tar: %w: %s", err, lastLines(strings.TrimSpace(errb.String()), 5))

@@ -85,11 +85,11 @@ func (f *fakeRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io
 	return nil
 }
 
-func (f *fakeRunner) RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error {
+func (f *fakeRunner) RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, fmt.Sprintf("userns %d:%d %s %s", im.UIDBase, im.GIDBase, name, strings.Join(args, " ")))
 	f.mu.Unlock()
-	return f.Run(ctx, nil, stdout, stderr, name, args...)
+	return f.Run(ctx, stdin, stdout, stderr, name, args...)
 }
 
 func (f *fakeRunner) state(id string) string {
@@ -318,8 +318,10 @@ func TestContainerLifecycle(t *testing.T) {
 		readFile(t, filepath.Join(root, "root/.ssh/authorized_keys")) != "ssh-ed25519 AAAA k\n" {
 		t.Fatal("rootfs setup incomplete")
 	}
-	if !h.runner.called("userns 196608:196608 tar xpf") {
-		t.Fatal("template not extracted in a user namespace")
+	// The daemon opens the tarball (the namespace's root can't reach root-only
+	// storage paths) and tar reads it from stdin with the decompressor named.
+	if !h.runner.called("userns 196608:196608 tar xpf - --xz -C") {
+		t.Fatal("template not extracted in a user namespace from stdin")
 	}
 
 	// Start; status shows running.

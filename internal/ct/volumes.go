@@ -123,22 +123,52 @@ func (m *Module) withRootfs(ctx context.Context, v volSpec, fn func(dir string) 
 
 // extractTemplate unpacks a rootfs tarball into dir. For unprivileged
 // containers tar runs as root of a new user namespace with the CT's id
-// mapping, so file owners and capabilities come out shifted.
+// mapping, so file owners and capabilities come out shifted. That root can't
+// traverse root-only directories such as /var/lib/archmox (storage "local"),
+// so the daemon opens the tarball and tar reads it from stdin, with the
+// decompressor named explicitly (tar can't detect it on a pipe).
 func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMap) error {
-	tarArgs := []string{"xpf", tmpl, "-C", dir, "--numeric-owner", "--xattrs",
+	opts := []string{"-C", dir, "--numeric-owner", "--xattrs",
 		"--xattrs-include=user.*", "--xattrs-include=security.capability", "--exclude=./dev/*"}
 	if im == nil {
-		return run(ctx, m.lxc.Run, "tar", tarArgs...)
+		return run(ctx, m.lxc.Run, "tar", append([]string{"xpf", tmpl}, opts...)...)
 	}
 	ur, ok := m.lxc.Run.(UsernsRunner)
 	if !ok {
 		return fmt.Errorf("runner can't run commands in a user namespace")
 	}
+	f, err := os.Open(tmpl)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	args := []string{"xpf", "-"}
+	if z := tarDecompressFlag(tmpl); z != "" {
+		args = append(args, z)
+	}
 	var out, errb strings.Builder
-	if err := ur.RunUserns(ctx, *im, &out, &errb, "tar", tarArgs...); err != nil {
+	if err := ur.RunUserns(ctx, *im, f, &out, &errb, "tar", append(args, opts...)...); err != nil {
 		return fmt.Errorf("tar (in user namespace %d:%d): %w: %s", im.UIDBase, im.GIDBase, err, lastLines(strings.TrimSpace(errb.String()), 5))
 	}
 	return nil
+}
+
+// tarDecompressFlag is GNU tar's decompression option for an archive name.
+func tarDecompressFlag(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(n, ".xz"), strings.HasSuffix(n, ".txz"):
+		return "--xz"
+	case strings.HasSuffix(n, ".gz"), strings.HasSuffix(n, ".tgz"):
+		return "--gzip"
+	case strings.HasSuffix(n, ".zst"), strings.HasSuffix(n, ".tzst"):
+		return "--zstd"
+	case strings.HasSuffix(n, ".bz2"), strings.HasSuffix(n, ".tbz2"):
+		return "--bzip2"
+	case strings.HasSuffix(n, ".lz4"):
+		return "--use-compress-program=lz4"
+	}
+	return ""
 }
 
 // hashPassword returns a SHA-512 crypt(3) hash (openssl passwd -6).

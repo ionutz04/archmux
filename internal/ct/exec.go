@@ -35,11 +35,12 @@ func (ExecRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Wr
 // are written directly (no newuidmap, no /etc/subuid lookup), unlike
 // lxc-usernsexec.
 type UsernsRunner interface {
-	RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error
+	RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error
 }
 
-func (ExecRunner) RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error {
+func (ExecRunner) RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
