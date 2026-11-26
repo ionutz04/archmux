@@ -1,0 +1,19 @@
+post_install() {
+  cat <<'MSG'
+==> archmox installed. Next steps (nothing was started automatically):
+    1. Review /etc/archmox/archmox.yaml (example: /usr/share/archmox/archmox.yaml.example)
+    2. systemctl enable --now archmoxd archmox-proxy archmox-guests
+    3. archmox adopt scan            # see what libvirt objects can be adopted
+    4. Publish the UI on your tailnet (changes Tailscale serve state, port 8006 only):
+         systemctl enable --now archmox-serve
+       then open https://<this-node>.<tailnet>.ts.net:8006
+MSG
+}
+
+post_upgrade() {
+  echo "==> archmox: running guests are not affected; daemons were try-restarted by the pacman hook."
+}
+
+pre_remove() {
+  echo "==> archmox: guests, storages and /var/lib/archmox are left in place."
+}

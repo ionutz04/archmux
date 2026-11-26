@@ -1,0 +1,10 @@
+- name: archmox nodes
+  hosts: archmox
+  roles:
+    - role: archmox.platform.archmox_node
+      vars:
+        archmox_pkg_file: "{{ playbook_dir }}/../../packaging/{{ lookup('ansible.builtin.fileglob', playbook_dir + '/../../packaging/archmox-*.pkg.tar.zst', wantlist=True) | last | basename }}"
+        archmox_resources:
+          storages:
+            - {storage: local, type: dir, path: /var/lib/archmox/storage/local,
+               content: [images, rootdir, iso, vztmpl, backup, snippets]}

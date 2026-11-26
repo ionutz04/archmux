@@ -1,0 +1,21 @@
+# Path on the CONTROL side (inside the ansible container: /work/...) of the
+# locally built package, e.g. built with `cd packaging && makepkg -f`.
+archmox_pkg_file: ""
+archmox_node_name: "{{ inventory_hostname_short | lower }}"
+archmox_enable_services: [archmoxd, archmox-proxy, archmox-guests]
+# Publishing the UI changes Tailscale serve state (port archmox_serve_port only).
+archmox_serve_enabled: false
+archmox_serve_port: 8006
+# Open the cluster port on tailscale0 in ufw (only needed with >1 node).
+archmox_cluster_open_port: false
+archmox_cluster_port: 8007
+archmox_discovery_tags: ["tag:archmox"]
+archmox_auto_accept: none
+archmox_accept_invitations: fresh
+archmox_tailscale_users:
+  - {login: "ionutz.jr@gmail.com", roles: [Administrator], path: /}
+archmox_network_backend: auto
+archmox_firewall_enabled: false
+# Declarative resources (api.ApplyRequest), applied after the daemon is up.
+archmox_resources: {}
+archmox_resources_prune: false

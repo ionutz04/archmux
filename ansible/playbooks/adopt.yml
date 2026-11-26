@@ -1,0 +1,15 @@
+# Adopt existing libvirt objects in place (see docs/runbooks/ADOPTION.md).
+# Run with --check first: it prints the plan without changing anything.
+- name: Adopt libvirt objects
+  hosts: archmox
+  become: true
+  tasks:
+    - name: Adopt networks, then the VM (module provided by WP-ansible)
+      archmox.platform.archmox_adopt:
+        kind: "{{ item.kind }}"
+        name: "{{ item.name }}"
+        vmid: "{{ item.vmid | default(omit) }}"
+      loop:
+        - {kind: network, name: default}
+        - {kind: network, name: sportradar}
+        - {kind: vm, name: ubuntu2204, vmid: 100}

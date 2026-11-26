@@ -1,0 +1,6 @@
+d /etc/archmox                0750 root    archmox -
+d /run/archmox                0750 root    archmox -
+d /run/archmox/proxy          0700 archmox archmox -
+d /var/lib/archmox            0700 root    root    -
+d /var/lib/archmox/storage    0755 root    root    -
+d /var/lib/archmox/backup     0700 root    root    -

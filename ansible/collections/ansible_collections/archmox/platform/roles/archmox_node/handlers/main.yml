@@ -1,0 +1,4 @@
+- name: Reload archmoxd
+  ansible.builtin.systemd_service:
+    name: archmoxd
+    state: reloaded

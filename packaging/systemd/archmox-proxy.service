@@ -1,0 +1,43 @@
+[Unit]
+Description=archmox unprivileged web/API proxy
+After=archmoxd.service
+Wants=archmoxd.service
+
+[Service]
+Type=simple
+User=archmox
+Group=archmox
+ExecStart=/usr/bin/archmoxd proxy
+Restart=on-failure
+RestartSec=2
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# Only unix sockets plus an optional localhost listener (listen.http).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/run/archmox/proxy
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

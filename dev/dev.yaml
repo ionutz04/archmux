@@ -1,0 +1,22 @@
+# Development config: `sudo ./bin/archmoxd daemon --config dev/dev.yaml`
+# Isolated state/sockets so it never collides with an installed archmox.
+version: 1
+node:
+  name: omarchyhq
+paths:
+  state_dir: /var/lib/archmox-dev
+  run_dir: /tmp/archmox-dev
+listen:
+  socket: /tmp/archmox-dev/archmoxd.sock
+  proxy_socket: /tmp/archmox-dev/proxy.sock
+  http: 127.0.0.1:18006
+  cluster_port: 18007
+tailscale:
+  serve:
+    enabled: false
+cluster:
+  discovery:
+    enabled: true
+    tags: [tag:archmox]
+libvirt:
+  backup_dir: /var/lib/archmox-dev/backup/libvirt-xml

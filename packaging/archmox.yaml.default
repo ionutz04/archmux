@@ -1,0 +1,3 @@
+# /etc/archmox/archmox.yaml - see /usr/share/archmox/archmox.yaml.example
+# and docs/ARCHITECTURE.md §6. An empty file means built-in defaults.
+version: 1

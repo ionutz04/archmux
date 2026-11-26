@@ -1,0 +1,31 @@
+# build outputs
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# web
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/*.tsbuildinfo
+
+# packaging (makepkg)
+/packaging/src/
+/packaging/pkg/
+/packaging/*.pkg.tar.*
+/packaging/*.log
+
+# go
+/vendor/
+
+# local dev / secrets
+/dev/state/
+/ansible/inventory.yml
+*.retry
+.env
+
+# python
+__pycache__/
+*.pyc

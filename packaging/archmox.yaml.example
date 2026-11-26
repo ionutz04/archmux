@@ -1,0 +1,100 @@
+# archmox.yaml example (from docs/ARCHITECTURE.md §6.1)
+version: 1
+
+node:
+  name: omarchyhq                # default: lowercased short hostname; must be unique in the cluster
+  vmid_range: [100, 999999]      # range for auto-allocated VMIDs created on this node
+  tags: [workstation]
+
+paths:
+  state_dir: /var/lib/archmox
+  run_dir: /run/archmox
+
+listen:
+  socket: /run/archmox/archmoxd.sock
+  proxy_socket: /run/archmox/proxy/proxy.sock
+  http: ""                       # e.g. "127.0.0.1:8006": local HTTP, tokens/tickets only
+  cluster_port: 8007             # peer port on the Tailscale IPs
+
+tailscale:
+  socket: /run/tailscale/tailscaled.sock
+  serve:
+    enabled: true                # archmox-serve.service publishes https://<node>.<tailnet>.ts.net:<https_port>
+    https_port: 8006             # 443/8443/8444/8445/10000 are taken on omarchyhq
+
+auth:
+  tailscale:
+    enabled: true
+    users:                       # mapped logins become users "<login>@tailscale" (managed_by: config)
+      - login: ionutz.jr@gmail.com
+        roles: [Administrator]
+        path: /
+    autocreate: false            # true: unknown tailnet users get a user with default_roles
+    default_roles: []
+    app_capability: ""           # e.g. "archmox.dev/cap/archmox" (roles from tailnet policy grants)
+  pam:
+    enabled: true
+    service: archmox             # /etc/pam.d/archmox
+  ticket_lifetime: 2h
+
+cluster:
+  name: ""                       # default: first node's name
+  discovery:
+    enabled: true
+    tags: [tag:archmox]
+    interval: 30s
+  auto_accept: none              # none | all | comma-separated tags ("tag:archmox-prod")
+  join:
+    accept_invitations: fresh    # fresh | always | never | cluster:<id>[,<id>]
+  max_voters: 5
+
+libvirt:
+  uri: qemu:///system
+  socket: ""                     # auto: libvirt-sock, then virtqemud-sock
+  domain_prefix: vm-
+  backup_dir: /var/lib/archmox/backup/libvirt-xml
+
+lxc:
+  path: /var/lib/lxc
+  template_index: https://images.linuxcontainers.org/meta/1.0/index-system
+
+network:
+  backend: auto                  # auto | networkmanager | networkd
+  apply_timeout: 120s            # auto-revert unless confirmed
+  docker_compat: auto            # auto | on | off (DOCKER-USER accepts for archmox bridges)
+
+firewall:
+  enabled: false
+  management_cidrs: [100.64.0.0/10, fd7a:115c:a1e0::/48]
+
+tasks:
+  max_workers: 8
+  keep_for: 720h
+
+log:
+  level: info
+
+# Declarative resources, reconciled at start and on `archmox config apply`.
+# Same schema as POST /api/v1/apply (api.ApplyRequest); owner defaults to "config".
+resources:
+  prune: false
+  storages:
+    - storage: local
+      type: dir
+      path: /var/lib/archmox/storage/local
+      content: [images, rootdir, iso, vztmpl, backup, snippets]
+      # nocow: auto (true on btrfs)
+    - storage: libvirt-images
+      type: dir
+      path: /var/lib/libvirt/images
+      content: [images, iso]
+      nocow: false               # existing CoW files; don't chattr
+  networks: []                   # e.g. a bridge (see §12.3); libvirt networks come from adoption
+  users:
+    - userid: ionutz@pam
+      enable: true
+      groups: [admins]
+  groups:
+    - groupid: admins
+  acl:
+    - {path: /, type: group, ugid: admins, roleid: Administrator, propagate: true}

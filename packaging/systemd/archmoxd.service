@@ -1,0 +1,29 @@
+[Unit]
+Description=archmox privileged daemon
+Documentation=file:///usr/share/doc/archmox/ARCHITECTURE.md
+After=network-online.target libvirtd.service virtqemud.service tailscaled.service
+Wants=network-online.target libvirtd.service
+
+[Service]
+# TODO(WP-core): switch to Type=notify once sd_notify READY=1 is implemented.
+Type=simple
+ExecStart=/usr/bin/archmoxd daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+# Never kill helpers on restart; guests are not children (QEMU belongs to
+# libvirt, containers run in archmox-ct@.service).
+KillMode=process
+# Hardening compatible with a root daemon that manages the host. Mounts are
+# done through transient systemd mount units because this unit has a private
+# mount namespace (docs/ARCHITECTURE.md §11.4).
+ProtectSystem=full
+# /usr, /boot, /etc are read-only except these (leading "-" = optional path).
+ReadWritePaths=/etc/archmox -/etc/systemd/network -/etc/subuid -/etc/subgid
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=no
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

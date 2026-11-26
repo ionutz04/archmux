@@ -1,0 +1,13 @@
+[Unit]
+Description=archmox container %i
+After=archmoxd.service lxcfs.service network-online.target
+Wants=lxcfs.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/lxc-start -F -n %i -P /var/lib/lxc
+ExecStop=/usr/bin/lxc-stop -n %i -P /var/lib/lxc -t 60
+Delegate=yes
+KillMode=mixed
+TimeoutStopSec=90
+Restart=no

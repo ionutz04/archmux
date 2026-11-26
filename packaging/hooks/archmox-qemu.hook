@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = qemu-*
+Target = libvirt
+
+[Action]
+Description = archmox: checking running guests for a replaced QEMU (no restarts)
+When = PostTransaction
+Exec = /bin/sh -c '/usr/bin/archmox node needs-restart --notify || true'

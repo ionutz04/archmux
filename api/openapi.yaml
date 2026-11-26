@@ -1,0 +1,2541 @@
+openapi: 3.1.0
+info:
+  title: archmox REST API
+  version: "1.0.0"
+  summary: Proxmox-VE-like virtualization platform for Arch Linux
+  description: |
+    Contract for archmoxd (see docs/ARCHITECTURE.md). Base path /api/v1.
+
+    Conventions:
+    - JSON bodies; field names come from internal/api (Go) and must match.
+    - Long-running or state-changing operations return **202** with `TaskRef`
+      (`{"upid": "..."}`); poll `GET /nodes/{node}/tasks/{upid}/status` or watch `GET /events`.
+    - Errors are `application/problem+json` (`Error`). Clients switch on `code`.
+    - `x-archmox-perm` on each operation states the ACL path and privileges
+      checked by the server (docs/ARCHITECTURE.md §8.4). `root` = root@pam only.
+    - `x-archmox-owner` names the work package that implements the operation.
+    - `x-milestone` maps to the research milestones M1..M8.
+    - Paths with `{node}` run on that node; other nodes forward transparently.
+    - Optimistic concurrency: send the `digest` you read; mismatch → 409 `conflict`.
+    - Auth: see securitySchemes. Unsafe methods with ticket auth need the
+      `CSRFPreventionToken` header; with Tailscale auth they need `X-Requested-With: archmox`.
+servers:
+  - url: https://{host}:8006/api/v1
+    description: via tailscale serve (archmox-proxy)
+    variables:
+      host: { default: omarchyhq.tailf118d9.ts.net }
+  - url: http://archmoxd/api/v1
+    description: unix socket /run/archmox/archmoxd.sock (peercred)
+
+security:
+  - tailscale: []
+  - ticket: []
+  - apiToken: []
+  - peercred: []
+
+tags:
+  - { name: system, description: "version, events, apply, cluster resources (WP-core)" }
+  - { name: access, description: "authentication, users, groups, roles, ACL, tokens (WP-auth)" }
+  - { name: cluster, description: "members, discovery, join (WP-cluster)" }
+  - { name: nodes, description: "host endpoints, tasks, services (WP-core)" }
+  - { name: qemu, description: "virtual machines (WP-vm)" }
+  - { name: lxc, description: "containers (WP-ct)" }
+  - { name: storage, description: "storages, content, disks (WP-storage)" }
+  - { name: network, description: "host networks and libvirt networks (WP-net)" }
+  - { name: firewall, description: "firewall (WP-net)" }
+  - { name: adopt, description: "in-place adoption of libvirt objects (WP-migrate)" }
+  - { name: backup, description: "backup and restore (WP-backup)" }
+  - { name: peer, description: "cluster peer API on port 8007 (not under /api/v1; mTLS) (WP-cluster)" }
+
+paths:
+  # ------------------------------------------------------------------ system
+  /version:
+    get:
+      tags: [system]
+      operationId: getVersion
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionInfo" } } } }
+  /events:
+    get:
+      tags: [system]
+      operationId: streamEvents
+      summary: Server-sent events stream (text/event-stream); each message's data is an Event.
+      x-archmox-perm: { path: "", privs: [], note: "events are filtered by the caller's Audit privileges" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      parameters:
+        - { name: types, in: query, schema: { type: string }, description: "comma-separated event types" }
+      responses:
+        "200": { description: SSE stream, content: { text/event-stream: { schema: { $ref: "#/components/schemas/Event" } } } }
+  /apply:
+    post:
+      tags: [system]
+      operationId: apply
+      summary: Declarative reconcile (same schema as archmox.yaml `resources`). dry_run → plan only.
+      x-archmox-perm: { path: "", privs: [], note: "each change is checked against the privileges its kind needs" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyRequest" } } } }
+      responses:
+        "200": { description: plan or result, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /cluster/resources:
+    get:
+      tags: [system]
+      operationId: clusterResources
+      x-archmox-perm: { path: "", privs: [], note: "rows filtered by Audit privileges on their paths" }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [node, qemu, lxc, vm, storage, network] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Resource" } } } } }
+  /cluster/tasks:
+    get:
+      tags: [system]
+      operationId: clusterTasks
+      x-archmox-perm: { path: "", privs: [], note: "own tasks; all with Sys.Audit on /nodes" }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses:
+        "200": { description: recent tasks from all nodes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Task" } } } } }
+  /cluster/nextid:
+    get:
+      tags: [system]
+      operationId: nextID
+      x-archmox-perm: { path: /vms, privs: [VM.Allocate] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M2
+      parameters:
+        - { name: vmid, in: query, schema: { type: integer }, description: "check that this id is free" }
+      responses:
+        "200": { description: free VMID, content: { application/json: { schema: { type: object, properties: { vmid: { type: integer } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /cluster/options:
+    get:
+      tags: [system]
+      operationId: getClusterOptions
+      x-archmox-perm: { path: /, privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ClusterOptions" } } } }
+    put:
+      tags: [system]
+      operationId: setClusterOptions
+      x-archmox-perm: { path: /, privs: [Sys.Modify] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ClusterOptions" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ClusterOptions" } } } }
+
+  # ------------------------------------------------------------------ access
+  /access/ticket:
+    post:
+      tags: [access]
+      operationId: login
+      summary: PAM/local login (or renew with password = current ticket). Sets cookie ArchmoxAuthCookie.
+      security: []
+      x-archmox-perm: { path: "", privs: [], note: "unauthenticated; rate-limited" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, examples: ["ionutz@pam"] }
+                password: { type: string, format: password }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [access]
+      operationId: logout
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "204": { description: cookie cleared } }
+  /access/me:
+    get:
+      tags: [access]
+      operationId: whoami
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+  /access/permissions:
+    get:
+      tags: [access]
+      operationId: permissions
+      x-archmox-perm: { path: "", privs: [], note: "other users need Sys.Audit on /access" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      parameters:
+        - { name: path, in: query, schema: { type: string } }
+        - { name: userid, in: query, schema: { type: string } }
+      responses:
+        "200": { description: path → privileges, content: { application/json: { schema: { type: object, additionalProperties: { type: array, items: { type: string } } } } } }
+  /access/password:
+    put:
+      tags: [access]
+      operationId: changePassword
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "users may change their own local-realm password" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [userid, password], properties: { userid: { type: string }, password: { type: string } } } } }
+      responses: { "204": { description: changed }, default: { $ref: "#/components/responses/Error" } }
+  /access/realms:
+    get:
+      tags: [access]
+      operationId: listRealms
+      security: []
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Realm" } } } } }
+  /access/users:
+    get:
+      tags: [access]
+      operationId: listUsers
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "users without it see only themselves" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } } }
+    post:
+      tags: [access]
+      operationId: createUser
+      x-archmox-perm: { path: /access, privs: [User.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /access/users/{userid}:
+    parameters: [ { $ref: "#/components/parameters/userid" } ]
+    get:
+      tags: [access]
+      operationId: getUser
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }, "404": { $ref: "#/components/responses/Error" } }
+    put:
+      tags: [access]
+      operationId: updateUser
+      x-archmox-perm: { path: /access, privs: [User.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [access]
+      operationId: deleteUser
+      x-archmox-perm: { path: /access, privs: [User.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "204": { description: deleted } }
+  /access/users/{userid}/tokens:
+    parameters: [ { $ref: "#/components/parameters/userid" } ]
+    get:
+      tags: [access]
+      operationId: listTokens
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/APIToken" } } } } } }
+  /access/users/{userid}/tokens/{tokenid}:
+    parameters: [ { $ref: "#/components/parameters/userid" }, { name: tokenid, in: path, required: true, schema: { type: string } } ]
+    post:
+      tags: [access]
+      operationId: createToken
+      summary: Create a token; the secret is returned only here.
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/APIToken" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/APITokenSecret" } } } }, "409": { $ref: "#/components/responses/Error" } }
+    get:
+      tags: [access]
+      operationId: getToken
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/APIToken" } } } } }
+    put:
+      tags: [access]
+      operationId: updateToken
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/APIToken" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [access]
+      operationId: deleteToken
+      x-archmox-perm: { path: /access, privs: [User.Modify], note: "or self" }
+      x-archmox-owner: WP-auth
+      x-milestone: M1
+      responses: { "204": { description: deleted } }
+  /access/groups:
+    get:
+      tags: [access]
+      operationId: listGroups
+      x-archmox-perm: { path: /access, privs: [Sys.Audit] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Group" } } } } } }
+    post:
+      tags: [access]
+      operationId: createGroup
+      x-archmox-perm: { path: /access, privs: [Group.Allocate] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } } }
+  /access/groups/{groupid}:
+    parameters: [ { name: groupid, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [access]
+      operationId: getGroup
+      x-archmox-perm: { path: "/access/groups/{groupid}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } } }
+    put:
+      tags: [access]
+      operationId: updateGroup
+      x-archmox-perm: { path: "/access/groups/{groupid}", privs: [Group.Allocate] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [access]
+      operationId: deleteGroup
+      x-archmox-perm: { path: "/access/groups/{groupid}", privs: [Group.Allocate] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "204": { description: deleted } }
+  /access/roles:
+    get:
+      tags: [access]
+      operationId: listRoles
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: built-in and custom roles, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Role" } } } } } }
+    post:
+      tags: [access]
+      operationId: createRole
+      x-archmox-perm: { path: /access, privs: [Permissions.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } } }
+  /access/roles/{roleid}:
+    parameters: [ { name: roleid, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [access]
+      operationId: getRole
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } } }
+    put:
+      tags: [access]
+      operationId: updateRole
+      x-archmox-perm: { path: /access, privs: [Permissions.Modify], note: "built-in roles are read-only (409)" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [access]
+      operationId: deleteRole
+      x-archmox-perm: { path: /access, privs: [Permissions.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "204": { description: deleted } }
+  /access/acl:
+    get:
+      tags: [access]
+      operationId: getACL
+      x-archmox-perm: { path: /access, privs: [Sys.Audit], note: "others see entries on paths they can audit" }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ACLEntry" } } } } } }
+    put:
+      tags: [access]
+      operationId: updateACL
+      summary: Add (or with delete=true remove) one ACL entry. Idempotent.
+      x-archmox-perm: { path: "{body.path}", privs: [Permissions.Modify] }
+      x-archmox-owner: WP-auth
+      x-milestone: M6
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/ACLEntry" }
+                - { type: object, properties: { delete: { type: boolean } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+
+  # ------------------------------------------------------------------ cluster
+  /cluster/status:
+    get:
+      tags: [cluster]
+      operationId: clusterStatus
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ClusterStatus" } } } } }
+  /cluster/nodes:
+    get:
+      tags: [cluster]
+      operationId: listMembers
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ClusterNode" } } } } } }
+  /cluster/nodes/{node}:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    delete:
+      tags: [cluster]
+      operationId: removeMember
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Modify] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      parameters: [ { name: force, in: query, schema: { type: boolean }, description: "remove even if guests remain (index entries become orphaned)" } ]
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /cluster/pending:
+    get:
+      tags: [cluster]
+      operationId: listPending
+      summary: Tagged tailnet peers running archmoxd that are not members (served by the leader).
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Audit] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      parameters: [ { name: all, in: query, schema: { type: boolean }, description: include rejected } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingNode" } } } } } }
+  /cluster/pending/{id}/accept:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string }, description: candidate node id } ]
+    post:
+      tags: [cluster]
+      operationId: acceptPending
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Modify] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { role: { type: string, enum: [auto, voter, nonvoter], default: auto } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /cluster/pending/{id}/reject:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+    post:
+      tags: [cluster]
+      operationId: rejectPending
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Modify] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "204": { description: rejected } }
+    delete:
+      tags: [cluster]
+      operationId: unrejectPending
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Modify] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "204": { description: rejection removed; node becomes pending again } }
+  /cluster/discovery/scan:
+    post:
+      tags: [cluster]
+      operationId: discoveryScan
+      summary: Run one discovery round now; returns the pending list.
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Audit] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingNode" } } } } } }
+  /cluster/invitations:
+    get:
+      tags: [cluster]
+      operationId: listInvitations
+      summary: Join offers received by THIS node that need local consent.
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Audit] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invitation" } } } } } }
+  /cluster/invitations/{id}/{decision}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: decision, in: path, required: true, schema: { type: string, enum: [accept, decline] } }
+    post:
+      tags: [cluster]
+      operationId: respondInvitation
+      x-archmox-perm: { path: /cluster, privs: [Cluster.Modify] }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "202": { $ref: "#/components/responses/Task" }, "204": { description: declined } }
+
+  # ------------------------------------------------------------------ peer (port 8007)
+  /peer/v1/hello:
+    get:
+      tags: [peer]
+      operationId: peerHello
+      servers: [ { url: "https://{peer}:8007", variables: { peer: { default: 100.123.22.5 } } } ]
+      security: []
+      x-archmox-perm: { note: "TLS; caller must be a tagged tailnet peer (WhoIs)" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeerHello" } } } } }
+  /peer/v1/join-offer:
+    post:
+      tags: [peer]
+      operationId: peerJoinOffer
+      servers: [ { url: "https://{peer}:8007", variables: { peer: { default: 100.123.22.5 } } } ]
+      security: []
+      x-archmox-perm: { note: "mTLS with a cluster member cert + WhoIs tag check; leader → candidate" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/JoinOffer" } } } }
+      responses:
+        "202":
+          description: accepted or awaiting local consent
+          content: { application/json: { schema: { type: object, properties: { state: { type: string, enum: [accepted, await_consent, declined] } } } } }
+  /peer/v1/join:
+    post:
+      tags: [peer]
+      operationId: peerJoin
+      servers: [ { url: "https://{leader}:8007", variables: { leader: { default: 100.123.22.5 } } } ]
+      security: []
+      x-archmox-perm: { note: "TLS + single-use join_secret; candidate → leader" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/JoinRequest" } } } }
+      responses: { "200": { description: joined, content: { application/json: { schema: { $ref: "#/components/schemas/JoinResponse" } } } } }
+
+  # ------------------------------------------------------------------ nodes
+  /nodes:
+    get:
+      tags: [nodes]
+      operationId: listNodes
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Node" } } } } } }
+  /nodes/{node}/status:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: nodeStatus
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Node" } } } } }
+    post:
+      tags: [nodes]
+      operationId: nodePower
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.PowerMgmt] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [command], properties: { command: { type: string, enum: [reboot, shutdown] } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/prereqs:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: nodePrereqs
+      summary: Host prerequisite checks (libvirt, swtpm, lxc, subuid, btrfs nocow, tailscale, ufw/docker notes).
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Check" } } } } } }
+  /nodes/{node}/rrddata:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/timeframe" } ]
+    get:
+      tags: [nodes]
+      operationId: nodeRRD
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { $ref: "#/components/responses/RRD" } }
+  /nodes/{node}/services:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: listServices
+      summary: State of relevant units (archmox*, libvirtd, virtlogd, tailscaled, lxcfs, NetworkManager, docker, ufw).
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Service" } } } } } }
+  /nodes/{node}/services/{service}/{action}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { name: service, in: path, required: true, schema: { type: string } }
+      - { name: action, in: path, required: true, schema: { type: string, enum: [start, stop, restart, reload] } }
+    post:
+      tags: [nodes]
+      operationId: serviceAction
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify], note: "allow-list of units only" }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/journal:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: journal
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Syslog] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      parameters:
+        - { name: since, in: query, schema: { type: string } }
+        - { name: until, in: query, schema: { type: string } }
+        - { name: lastentries, in: query, schema: { type: integer, default: 500 } }
+        - { name: unit, in: query, schema: { type: string } }
+      responses: { "200": { description: lines, content: { application/json: { schema: { type: array, items: { type: string } } } } } }
+  /nodes/{node}/dns:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: getDNS
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M4
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DNSConfig" } } } } }
+    put:
+      tags: [nodes]
+      operationId: setDNS
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }
+      x-archmox-owner: WP-core
+      x-milestone: M4
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DNSConfig" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+  /nodes/{node}/time:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: getTime
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M4
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { timezone: { type: string }, localtime: { type: string, format: date-time }, ntp_synced: { type: boolean } } } } } } }
+    put:
+      tags: [nodes]
+      operationId: setTimezone
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }
+      x-archmox-owner: WP-core
+      x-milestone: M4
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [timezone], properties: { timezone: { type: string } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+  /nodes/{node}/termproxy:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [nodes]
+      operationId: hostShellTicket
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Console], note: "root@pam gets a root shell; others a login shell as their PAM user" }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { $ref: "#/components/responses/ConsoleTicket" } }
+  /nodes/{node}/termproxy/ws:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/consoleTicket" } ]
+    get:
+      tags: [nodes]
+      operationId: hostShellWS
+      x-archmox-perm: { note: "authorized by the one-time ticket" }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "101": { description: WebSocket (xterm.js protocol, see ARCHITECTURE §5.4) } }
+  /nodes/{node}/startall:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [nodes]
+      operationId: startAll
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.PowerMgmt] }
+      x-archmox-owner: WP-core
+      x-milestone: M5
+      requestBody: { content: { application/json: { schema: { type: object, properties: { onboot: { type: boolean, default: true }, vms: { type: array, items: { type: integer } } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/stopall:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [nodes]
+      operationId: stopAll
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.PowerMgmt] }
+      x-archmox-owner: WP-core
+      x-milestone: M5
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/updates:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: listUpdates
+      summary: Pending pacman updates (checkupdates), flagged when they affect qemu/libvirt/kernel/archmox.
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M7
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PackageUpdate" } } } } } }
+    post:
+      tags: [nodes]
+      operationId: refreshUpdates
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }
+      x-archmox-owner: WP-core
+      x-milestone: M7
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/tasks:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [nodes]
+      operationId: listTasks
+      x-archmox-perm: { path: "", privs: [], note: "own tasks; all with Sys.Audit on /nodes/{node}" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      parameters:
+        - { name: typefilter, in: query, schema: { type: string } }
+        - { name: vmid, in: query, schema: { type: integer } }
+        - { name: userfilter, in: query, schema: { type: string } }
+        - { name: running, in: query, schema: { type: boolean } }
+        - { name: start, in: query, schema: { type: integer, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50 } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Task" } } } } } }
+  /nodes/{node}/tasks/{upid}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/upid" } ]
+    delete:
+      tags: [nodes]
+      operationId: stopTask
+      x-archmox-perm: { path: "", privs: [], note: "own task, or Sys.Modify on /nodes/{node}" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      responses: { "204": { description: abort requested } }
+  /nodes/{node}/tasks/{upid}/status:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/upid" } ]
+    get:
+      tags: [nodes]
+      operationId: taskStatus
+      x-archmox-perm: { path: "", privs: [], note: "own task, or Sys.Audit on /nodes/{node}" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Task" } } } } }
+  /nodes/{node}/tasks/{upid}/log:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/upid" } ]
+    get:
+      tags: [nodes]
+      operationId: taskLog
+      x-archmox-perm: { path: "", privs: [], note: "own task, or Sys.Audit on /nodes/{node}" }
+      x-archmox-owner: WP-core
+      x-milestone: M1
+      parameters:
+        - { name: start, in: query, schema: { type: integer, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 500 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { total: { type: integer }, lines: { type: array, items: { $ref: "#/components/schemas/TaskLogLine" } } } } } }
+
+  # ------------------------------------------------------------------ qemu
+  /nodes/{node}/qemu:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [qemu]
+      operationId: listVMs
+      x-archmox-perm: { path: "", privs: [], note: "filtered by VM.Audit on /vms/{vmid}" }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VMStatus" } } } } } }
+    post:
+      tags: [qemu]
+      operationId: createVM
+      summary: Create a VM. Disks with `volume` "<storage>:<sizeGiB>" (e.g. "local:32") are allocated. vmid 0 → next free.
+      x-archmox-perm: { path: /vms, privs: [VM.Allocate], note: "+ Datastore.AllocateSpace on target storages, Network.Use on networks" }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/VMConfig" }
+                - type: object
+                  properties:
+                    start: { type: boolean, description: start after creation }
+                    import_from: { type: string, description: "volid or absolute path of an image to import as the first disk" }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/qemu/{vmid}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    delete:
+      tags: [qemu]
+      operationId: deleteVM
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Allocate] }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      parameters:
+        - { name: purge, in: query, schema: { type: boolean }, description: also remove from ACLs, backup jobs, firewall }
+        - { name: destroy_unreferenced_disks, in: query, schema: { type: boolean, default: true } }
+        - { name: keep_domain, in: query, schema: { type: boolean }, description: "adopted guests: only forget it (same as adopt/release)" }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/qemu/{vmid}/config:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [qemu]
+      operationId: getVMConfig
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      parameters: [ { name: current, in: query, schema: { type: boolean }, description: "true: ignore pending values" } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VMConfig" } } } }, "404": { $ref: "#/components/responses/Error" } }
+    put:
+      tags: [qemu]
+      operationId: updateVMConfig
+      summary: |
+        Partial update. Fields present are set; `delete` lists keys to remove
+        (e.g. "nets.net1", "disks.sata0", "cloudinit"). Hot-pluggable changes
+        are applied live, others become pending. New disks given as
+        "<storage>:<sizeGiB>" are allocated inside a task (upid in response).
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Options], note: "plus VM.Config.<area> for each touched area" }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/VMConfig" }
+                - type: object
+                  properties:
+                    delete: { type: array, items: { type: string } }
+                    revert: { type: array, items: { type: string }, description: drop pending values for these keys }
+      responses: { "200": { $ref: "#/components/responses/ConfigUpdated" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/qemu/{vmid}/pending:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [qemu]
+      operationId: getVMPending
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingChange" } } } } } }
+  /nodes/{node}/qemu/{vmid}/status/current:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [qemu]
+      operationId: getVMStatus
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VMStatus" } } } } }
+  /nodes/{node}/qemu/{vmid}/status/{action}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { $ref: "#/components/parameters/vmid" }
+      - { name: action, in: path, required: true, schema: { type: string, enum: [start, stop, shutdown, reboot, reset, suspend, resume] } }
+    post:
+      tags: [qemu]
+      operationId: vmPower
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.PowerMgmt] }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                timeout: { type: integer, description: "shutdown/reboot seconds" }
+                force_stop: { type: boolean, description: "shutdown: hard stop after timeout" }
+                todisk: { type: boolean, description: "suspend: hibernate (ADV)" }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/qemu/{vmid}/resize:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmResizeDisk
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Disk] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ResizeRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/move_disk:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmMoveDisk
+      summary: Move a disk to another storage (live via libvirt block copy if running).
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Disk], note: "+ Datastore.AllocateSpace on target" }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [disk, storage], properties: { disk: { type: string }, storage: { type: string }, format: { type: string }, delete: { type: boolean, default: false } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/clone:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmClone
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Clone], note: "+ VM.Allocate on /vms, Datastore.AllocateSpace" }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CloneRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/template:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmToTemplate
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Allocate] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/snapshot:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [qemu]
+      operationId: listVMSnapshots
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Snapshot" } } } } } }
+    post:
+      tags: [qemu]
+      operationId: createVMSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string }, description: { type: string }, vmstate: { type: boolean } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/snapshot/{snapname}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/snapname" } ]
+    get:
+      tags: [qemu]
+      operationId: getVMSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Snapshot" } } } } }
+    delete:
+      tags: [qemu]
+      operationId: deleteVMSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/snapname" } ]
+    post:
+      tags: [qemu]
+      operationId: rollbackVMSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot.Rollback] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody: { content: { application/json: { schema: { type: object, properties: { start: { type: boolean } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/vncproxy:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmVNCTicket
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Console] }
+      x-archmox-owner: WP-vm
+      x-milestone: M3
+      responses: { "200": { $ref: "#/components/responses/ConsoleTicket" } }
+  /nodes/{node}/qemu/{vmid}/vncwebsocket:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/consoleTicket" } ]
+    get:
+      tags: [qemu]
+      operationId: vmVNCWebSocket
+      x-archmox-perm: { note: "authorized by the one-time ticket (bound to principal + vmid)" }
+      x-archmox-owner: WP-vm
+      x-milestone: M3
+      responses: { "101": { description: "WebSocket, subprotocol \"binary\", raw RFB (noVNC)" } }
+  /nodes/{node}/qemu/{vmid}/termproxy:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmSerialTicket
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Console] }
+      x-archmox-owner: WP-vm
+      x-milestone: M3
+      requestBody: { content: { application/json: { schema: { type: object, properties: { serial: { type: string, default: serial0 } } } } } }
+      responses: { "200": { $ref: "#/components/responses/ConsoleTicket" } }
+  /nodes/{node}/qemu/{vmid}/termproxy/ws:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/consoleTicket" } ]
+    get:
+      tags: [qemu]
+      operationId: vmSerialWS
+      x-archmox-perm: { note: "one-time ticket" }
+      x-archmox-owner: WP-vm
+      x-milestone: M3
+      responses: { "101": { description: WebSocket (xterm.js protocol) } }
+  /nodes/{node}/qemu/{vmid}/agent/{command}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { $ref: "#/components/parameters/vmid" }
+      - { name: command, in: path, required: true, schema: { type: string, enum: [ping, info, get-osinfo, network-get-interfaces, get-fsinfo, fsfreeze-status, fsfreeze-freeze, fsfreeze-thaw, fstrim, shutdown] } }
+    post:
+      tags: [qemu]
+      operationId: vmAgent
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.GuestAgent], note: "read-only commands need VM.Audit" }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "200": { description: agent result (JSON passthrough), content: { application/json: { schema: { type: object } } } } }
+  /nodes/{node}/qemu/{vmid}/cloudinit:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    put:
+      tags: [qemu]
+      operationId: vmCloudinitRegenerate
+      summary: Regenerate the NoCloud ISO from the current config.
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Cloudinit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/qemu/{vmid}/cloudinit/dump:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [qemu]
+      operationId: vmCloudinitDump
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      parameters: [ { name: type, in: query, required: true, schema: { type: string, enum: [user, network, meta] } } ]
+      responses: { "200": { description: YAML text, content: { text/plain: { schema: { type: string } } } } }
+  /nodes/{node}/qemu/{vmid}/unlock:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmUnlock
+      x-archmox-perm: { root: true }
+      x-archmox-owner: WP-vm
+      x-milestone: M2
+      responses: { "204": { description: lock cleared } }
+  /nodes/{node}/qemu/{vmid}/rrddata:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/timeframe" } ]
+    get:
+      tags: [qemu]
+      operationId: vmRRD
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { $ref: "#/components/responses/RRD" } }
+
+  # ------------------------------------------------------------------ lxc
+  /nodes/{node}/lxc:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [lxc]
+      operationId: listCTs
+      x-archmox-perm: { path: "", privs: [], note: "filtered by VM.Audit" }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CTStatus" } } } } } }
+    post:
+      tags: [lxc]
+      operationId: createCT
+      summary: Create a container from a vztmpl volid (rootfs.volume "<storage>:<sizeGiB>").
+      x-archmox-perm: { path: /vms, privs: [VM.Allocate], note: "+ Datastore.AllocateSpace, Network.Use" }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CTConfig" }
+                - type: object
+                  required: [ostemplate]
+                  properties:
+                    ostemplate: { type: string, examples: ["local:vztmpl/debian-13-default_amd64.tar.xz"] }
+                    password: { type: string, format: password }
+                    ssh_public_keys: { type: string }
+                    start: { type: boolean }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    delete:
+      tags: [lxc]
+      operationId: deleteCT
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Allocate] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      parameters: [ { name: purge, in: query, schema: { type: boolean } }, { name: force, in: query, schema: { type: boolean } } ]
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/config:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [lxc]
+      operationId: getCTConfig
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CTConfig" } } } } }
+    put:
+      tags: [lxc]
+      operationId: updateCTConfig
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Options], note: "plus area privileges" }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CTConfig" }
+                - { type: object, properties: { delete: { type: array, items: { type: string } }, revert: { type: array, items: { type: string } } } }
+      responses: { "200": { $ref: "#/components/responses/ConfigUpdated" } }
+  /nodes/{node}/lxc/{vmid}/pending:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [lxc]
+      operationId: getCTPending
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingChange" } } } } } }
+  /nodes/{node}/lxc/{vmid}/status/current:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [lxc]
+      operationId: getCTStatus
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CTStatus" } } } } }
+  /nodes/{node}/lxc/{vmid}/status/{action}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { $ref: "#/components/parameters/vmid" }
+      - { name: action, in: path, required: true, schema: { type: string, enum: [start, stop, shutdown, reboot, suspend, resume] } }
+    post:
+      tags: [lxc]
+      operationId: ctPower
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.PowerMgmt] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { content: { application/json: { schema: { type: object, properties: { timeout: { type: integer }, force_stop: { type: boolean } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/resize:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctResize
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Disk] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ResizeRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/move_volume:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctMoveVolume
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Disk] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [volume, storage], properties: { volume: { type: string, description: "rootfs | mpN" }, storage: { type: string }, delete: { type: boolean } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/clone:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctClone
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Clone] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CloneRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/template:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctToTemplate
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Allocate] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/snapshot:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    get:
+      tags: [lxc]
+      operationId: listCTSnapshots
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Snapshot" } } } } } }
+    post:
+      tags: [lxc]
+      operationId: createCTSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string }, description: { type: string } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/snapshot/{snapname}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/snapname" } ]
+    delete:
+      tags: [lxc]
+      operationId: deleteCTSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/snapname" } ]
+    post:
+      tags: [lxc]
+      operationId: rollbackCTSnapshot
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Snapshot.Rollback] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/lxc/{vmid}/termproxy:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctConsoleTicket
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Console] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { content: { application/json: { schema: { type: object, properties: { mode: { type: string, enum: [console, shell], default: console } } } } } }
+      responses: { "200": { $ref: "#/components/responses/ConsoleTicket" } }
+  /nodes/{node}/lxc/{vmid}/termproxy/ws:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/consoleTicket" } ]
+    get:
+      tags: [lxc]
+      operationId: ctConsoleWS
+      x-archmox-perm: { note: "one-time ticket" }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "101": { description: WebSocket (xterm.js protocol) } }
+  /nodes/{node}/lxc/{vmid}/unlock:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [lxc]
+      operationId: ctUnlock
+      x-archmox-perm: { root: true }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "204": { description: lock cleared } }
+  /nodes/{node}/lxc/{vmid}/rrddata:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/timeframe" } ]
+    get:
+      tags: [lxc]
+      operationId: ctRRD
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M8
+      responses: { "200": { $ref: "#/components/responses/RRD" } }
+  /nodes/{node}/aplinfo:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [lxc]
+      operationId: listCTTemplates
+      x-archmox-perm: { path: "", privs: [] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CTTemplate" } } } } } }
+    post:
+      tags: [lxc]
+      operationId: downloadCTTemplate
+      x-archmox-perm: { path: "/storage/{body.storage}", privs: [Datastore.AllocateTemplate] }
+      x-archmox-owner: WP-ct
+      x-milestone: M8
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [storage, template], properties: { storage: { type: string }, template: { type: string } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+
+  # ------------------------------------------------------------------ storage
+  /storage:
+    get:
+      tags: [storage]
+      operationId: listStorages
+      x-archmox-perm: { path: "", privs: [], note: "filtered by Datastore.Audit" }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/StorageConfig" } } } } } }
+    post:
+      tags: [storage]
+      operationId: createStorage
+      x-archmox-perm: { path: /storage, privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StorageConfig" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/StorageConfig" } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /storage/{storage}:
+    parameters: [ { $ref: "#/components/parameters/storage" } ]
+    get:
+      tags: [storage]
+      operationId: getStorage
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorageConfig" } } } } }
+    put:
+      tags: [storage]
+      operationId: updateStorage
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/StorageConfig" }, { type: object, properties: { delete: { type: array, items: { type: string } } } } ] } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [storage]
+      operationId: deleteStorage
+      summary: Remove the definition only (data is never deleted).
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "204": { description: deleted }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/storage:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [storage]
+      operationId: listNodeStorageStatus
+      x-archmox-perm: { path: "", privs: [], note: "filtered by Datastore.Audit" }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      parameters: [ { name: content, in: query, schema: { type: string } }, { name: enabled, in: query, schema: { type: boolean } } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/StorageStatus" } } } } } }
+  /nodes/{node}/storage/{storage}/status:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" } ]
+    get:
+      tags: [storage]
+      operationId: storageStatus
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorageStatus" } } } } }
+  /nodes/{node}/storage/{storage}/rrddata:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" }, { $ref: "#/components/parameters/timeframe" } ]
+    get:
+      tags: [storage]
+      operationId: storageRRD
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Audit] }
+      x-archmox-owner: WP-core
+      x-milestone: M3
+      responses: { "200": { $ref: "#/components/responses/RRD" } }
+  /nodes/{node}/storage/{storage}/content:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" } ]
+    get:
+      tags: [storage]
+      operationId: listContent
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      parameters: [ { name: content, in: query, schema: { $ref: "#/components/schemas/ContentType" } }, { name: vmid, in: query, schema: { type: integer } } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Volume" } } } } } }
+    post:
+      tags: [storage]
+      operationId: allocVolume
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.AllocateSpace] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [vmid, size], properties: { vmid: { type: integer }, filename: { type: string }, size: { type: string, examples: ["32G"] }, format: { type: string } } } } } }
+      responses: { "200": { description: volid, content: { application/json: { schema: { type: object, properties: { volid: { type: string } } } } } } }
+  /nodes/{node}/storage/{storage}/content/{volume}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { $ref: "#/components/parameters/storage" }
+      - { name: volume, in: path, required: true, schema: { type: string }, description: "volid or volname, URL-encoded" }
+    get:
+      tags: [storage]
+      operationId: getVolume
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Volume" } } } } }
+    put:
+      tags: [storage]
+      operationId: updateVolume
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M7
+      requestBody: { content: { application/json: { schema: { type: object, properties: { notes: { type: string }, protected: { type: boolean } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [storage]
+      operationId: deleteVolume
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Allocate], note: "refused if referenced by a guest config" }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/storage/{storage}/upload:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" } ]
+    post:
+      tags: [storage]
+      operationId: uploadFile
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.AllocateTemplate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [content, filename]
+              properties:
+                content: { type: string, enum: [iso, vztmpl, snippets, import] }
+                filename: { type: string, format: binary }
+                checksum: { type: string }
+                checksum_algorithm: { type: string, enum: [sha256, sha512] }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/storage/{storage}/download-url:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" } ]
+    post:
+      tags: [storage]
+      operationId: downloadURL
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.AllocateTemplate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, filename, content]
+              properties:
+                url: { type: string, format: uri }
+                filename: { type: string }
+                content: { type: string, enum: [iso, vztmpl, import] }
+                checksum: { type: string }
+                checksum_algorithm: { type: string, enum: [sha256, sha512] }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/storage/{storage}/prunebackups:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/storage" } ]
+    post:
+      tags: [backup]
+      operationId: pruneBackups
+      x-archmox-perm: { path: "/storage/{storage}", privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/PruneSettings" }, { type: object, properties: { dry_run: { type: boolean }, vmid: { type: integer } } } ] } } } }
+      responses: { "200": { description: dry run list, content: { application/json: { schema: { type: array, items: { type: object, properties: { volid: { type: string }, mark: { type: string, enum: [keep, remove, protected] } } } } } } }, "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/disks/list:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [storage]
+      operationId: listDisks
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M5
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Disk" } } } } } }
+  /nodes/{node}/disks/smart:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [storage]
+      operationId: diskSmart
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-storage
+      x-milestone: M5
+      parameters: [ { name: disk, in: query, required: true, schema: { type: string } } ]
+      responses: { "200": { description: smartctl -j output, content: { application/json: { schema: { type: object } } } } }
+  /nodes/{node}/disks/{operation}:
+    parameters:
+      - { $ref: "#/components/parameters/node" }
+      - { name: operation, in: path, required: true, schema: { type: string, enum: [wipe, initgpt, lvmthin, directory] } }
+    post:
+      tags: [storage]
+      operationId: diskOperation
+      summary: Destructive disk operations. `confirm` must equal `disk`. Refused for disks in use.
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify], note: "+ Datastore.Allocate on /storage when add_storage" }
+      x-archmox-owner: WP-storage
+      x-milestone: M5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disk, confirm]
+              properties:
+                disk: { type: string, examples: ["/dev/sdb"] }
+                confirm: { type: string }
+                name: { type: string, description: "VG/thinpool or storage name" }
+                filesystem: { type: string, enum: [ext4, xfs, btrfs] }
+                add_storage: { type: boolean }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/scan/nfs:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [storage]
+      operationId: scanNFS
+      x-archmox-perm: { path: /storage, privs: [Datastore.Allocate] }
+      x-archmox-owner: WP-storage
+      x-milestone: M5
+      parameters: [ { name: server, in: query, required: true, schema: { type: string } } ]
+      responses: { "200": { description: exports, content: { application/json: { schema: { type: array, items: { type: object, properties: { path: { type: string }, options: { type: string } } } } } } } }
+
+  # ------------------------------------------------------------------ network
+  /nodes/{node}/network:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [network]
+      operationId: listNetworks
+      summary: Desired config merged with live state (active, pending flags). Includes physical NICs.
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Audit] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      parameters: [ { name: type, in: query, schema: { $ref: "#/components/schemas/NetworkType" } } ]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/NetworkConfig" } } } } } }
+    post:
+      tags: [network]
+      operationId: createNetwork
+      summary: Add a network (pending until apply; libvirt networks are defined immediately).
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Modify] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkConfig" } } } }
+      responses: { "200": { description: created (pending), content: { application/json: { schema: { $ref: "#/components/schemas/NetworkConfig" } } } } }
+    delete:
+      tags: [network]
+      operationId: revertNetworkChanges
+      summary: Discard all pending (not applied) changes.
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Modify] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      responses: { "204": { description: reverted } }
+  /nodes/{node}/network/{iface}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { name: iface, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [network]
+      operationId: getNetwork
+      x-archmox-perm: { path: "/network/{node}/{iface}", privs: [Network.Audit] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkConfig" } } } } }
+    put:
+      tags: [network]
+      operationId: updateNetwork
+      x-archmox-perm: { path: "/network/{node}/{iface}", privs: [Network.Modify] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [ { $ref: "#/components/schemas/NetworkConfig" }, { type: object, properties: { delete: { type: array, items: { type: string } }, takeover: { type: boolean, description: "allow enslaving a NIC that has an existing NM connection" } } } ] } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+    delete:
+      tags: [network]
+      operationId: deleteNetwork
+      x-archmox-perm: { path: "/network/{node}/{iface}", privs: [Network.Modify], note: "refused while guests use it" }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      responses: { "204": { description: marked for deletion (pending) }, "409": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/network/diff:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [network]
+      operationId: networkDiff
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Audit] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      responses: { "200": { description: unified diff text, content: { text/plain: { schema: { type: string } } } } }
+  /nodes/{node}/network/apply:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [network]
+      operationId: applyNetwork
+      summary: Apply pending changes with auto-revert unless confirmed within apply_timeout.
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Modify], note: "+ Sys.Modify on /nodes/{node}" }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      requestBody: { content: { application/json: { schema: { type: object, properties: { timeout: { type: integer, description: "seconds; 0 = no auto-revert (root only)" } } } } } }
+      responses: { "200": { description: applied, awaiting confirm, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkApply" } } } } }
+  /nodes/{node}/network/confirm:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [network]
+      operationId: confirmNetwork
+      x-archmox-perm: { path: "/network/{node}", privs: [Network.Modify] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [apply_id], properties: { apply_id: { type: string } } } } } }
+      responses: { "204": { description: confirmed }, "410": { $ref: "#/components/responses/Error" } }
+  /nodes/{node}/network/{iface}/leases:
+    parameters: [ { $ref: "#/components/parameters/node" }, { name: iface, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [network]
+      operationId: networkLeases
+      summary: DHCP leases of a libvirt network.
+      x-archmox-perm: { path: "/network/{node}/{iface}", privs: [Network.Audit] }
+      x-archmox-owner: WP-net
+      x-milestone: M4
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { mac: { type: string }, ip: { type: string }, hostname: { type: string }, expires: { type: string, format: date-time } } } } } } } }
+
+  # ------------------------------------------------------------------ firewall
+  /cluster/firewall/options:
+    get: { tags: [firewall], operationId: getClusterFWOptions, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } } } }
+    put: { tags: [firewall], operationId: setClusterFWOptions, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } }, responses: { "200": { $ref: "#/components/responses/Updated" } } }
+  /cluster/firewall/rules:
+    get: { tags: [firewall], operationId: listClusterFWRules, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { $ref: "#/components/responses/FWRules" } } }
+    post: { tags: [firewall], operationId: addClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
+  /cluster/firewall/rules/{pos}:
+    parameters: [ { $ref: "#/components/parameters/pos" } ]
+    put: { tags: [firewall], operationId: updateClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    delete: { tags: [firewall], operationId: deleteClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
+  /cluster/firewall/macros:
+    get: { tags: [firewall], operationId: listFWMacros, x-archmox-perm: { path: "", privs: [] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { macro: { type: string }, descr: { type: string } } } } } } } } }
+  /nodes/{node}/firewall/options:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get: { tags: [firewall], operationId: getNodeFWOptions, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } } } }
+    put: { tags: [firewall], operationId: setNodeFWOptions, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } }, responses: { "200": { $ref: "#/components/responses/Updated" } } }
+  /nodes/{node}/firewall/rules:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get: { tags: [firewall], operationId: listNodeFWRules, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { $ref: "#/components/responses/FWRules" } } }
+    post: { tags: [firewall], operationId: addNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
+  /nodes/{node}/firewall/rules/{pos}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/pos" } ]
+    put: { tags: [firewall], operationId: updateNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    delete: { tags: [firewall], operationId: deleteNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
+  /nodes/{node}/firewall/log:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get: { tags: [firewall], operationId: firewallLog, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Syslog] }, x-archmox-owner: WP-net, x-milestone: M6, parameters: [ { name: limit, in: query, schema: { type: integer, default: 500 } } ], responses: { "200": { description: lines, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
+  /nodes/{node}/{guesttype}/{vmid}/firewall/options:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/guesttype" }, { $ref: "#/components/parameters/vmid" } ]
+    get: { tags: [firewall], operationId: getGuestFWOptions, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } } } }
+    put: { tags: [firewall], operationId: setGuestFWOptions, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } }, responses: { "200": { $ref: "#/components/responses/Updated" } } }
+  /nodes/{node}/{guesttype}/{vmid}/firewall/rules:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/guesttype" }, { $ref: "#/components/parameters/vmid" } ]
+    get: { tags: [firewall], operationId: listGuestFWRules, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { $ref: "#/components/responses/FWRules" } } }
+    post: { tags: [firewall], operationId: addGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
+  /nodes/{node}/{guesttype}/{vmid}/firewall/rules/{pos}:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/guesttype" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/pos" } ]
+    put: { tags: [firewall], operationId: updateGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    delete: { tags: [firewall], operationId: deleteGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
+
+  # ------------------------------------------------------------------ adopt
+  /nodes/{node}/adopt/scan:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [adopt]
+      operationId: adoptScan
+      summary: Read-only preflight of libvirt domains/networks and host coexistence checks.
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-migrate
+      x-milestone: M2
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  candidates: { type: array, items: { $ref: "#/components/schemas/AdoptCandidate" } }
+                  host_checks: { type: array, items: { $ref: "#/components/schemas/Check" } }
+  /nodes/{node}/adopt:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [adopt]
+      operationId: adopt
+      summary: Adopt a libvirt domain or network in place. dry_run → 200 with the plan; else 202 task.
+      x-archmox-perm: { root: true, note: "or Sys.Modify on /nodes/{node} + VM.Allocate on /vms" }
+      x-archmox-owner: WP-migrate
+      x-milestone: M2
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdoptRequest" } } } }
+      responses:
+        "200": { description: dry-run plan, content: { application/json: { schema: { $ref: "#/components/schemas/AdoptCandidate" } } } }
+        "202": { $ref: "#/components/responses/Task" }
+        "409": { $ref: "#/components/responses/Error" }
+  /nodes/{node}/adopt/release:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [adopt]
+      operationId: adoptRelease
+      summary: Forget an adopted guest/network; libvirt object stays untouched except metadata removal.
+      x-archmox-perm: { root: true }
+      x-archmox-owner: WP-migrate
+      x-milestone: M2
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { vmid: { type: integer }, network: { type: string } } } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/adopt/backups:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    get:
+      tags: [adopt]
+      operationId: adoptBackups
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-migrate
+      x-milestone: M2
+      responses: { "200": { description: backup directories and files, content: { application/json: { schema: { type: array, items: { type: object, properties: { dir: { type: string }, time: { type: string, format: date-time }, files: { type: array, items: { type: string } } } } } } } } }
+
+  # ------------------------------------------------------------------ backup
+  /nodes/{node}/vzdump:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [backup]
+      operationId: backupNow
+      x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Backup], note: "for each vmid; + Datastore.AllocateSpace on storage" }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BackupRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /nodes/{node}/restore:
+    parameters: [ { $ref: "#/components/parameters/node" } ]
+    post:
+      tags: [backup]
+      operationId: restore
+      x-archmox-perm: { path: /vms, privs: [VM.Allocate], note: "+ Datastore.Audit on the archive's storage; overwrite needs VM.Allocate on /vms/{vmid}" }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RestoreRequest" } } } }
+      responses: { "202": { $ref: "#/components/responses/Task" } }
+  /cluster/backup:
+    get:
+      tags: [backup]
+      operationId: listBackupJobs
+      x-archmox-perm: { path: /, privs: [Sys.Audit] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BackupJob" } } } } } }
+    post:
+      tags: [backup]
+      operationId: createBackupJob
+      x-archmox-perm: { path: /, privs: [Sys.Modify] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BackupJob" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/BackupJob" } } } } }
+  /cluster/backup/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+    get: { tags: [backup], operationId: getBackupJob, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-backup, x-milestone: M7, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BackupJob" } } } } } }
+    put: { tags: [backup], operationId: updateBackupJob, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-backup, x-milestone: M7, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BackupJob" } } } }, responses: { "200": { $ref: "#/components/responses/Updated" } } }
+    delete: { tags: [backup], operationId: deleteBackupJob, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-backup, x-milestone: M7, responses: { "204": { description: deleted } } }
+  /cluster/backup/{id}/run:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+    post: { tags: [backup], operationId: runBackupJob, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-backup, x-milestone: M7, responses: { "202": { $ref: "#/components/responses/Task" } } }
+  /cluster/notifications:
+    get:
+      tags: [backup]
+      operationId: getNotifications
+      summary: Basic alerting target for backup/update/system events (NTF-01).
+      x-archmox-perm: { path: /, privs: [Sys.Audit] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTarget" } } } } }
+    put:
+      tags: [backup]
+      operationId: setNotifications
+      x-archmox-perm: { path: /, privs: [Sys.Modify] }
+      x-archmox-owner: WP-backup
+      x-milestone: M7
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationTarget" } } } }
+      responses: { "200": { $ref: "#/components/responses/Updated" } }
+
+components:
+  securitySchemes:
+    tailscale:
+      type: apiKey
+      in: header
+      name: Tailscale-User-Login
+      description: "Set by tailscale serve; only trusted on the proxy serve socket. Unsafe methods need header X-Requested-With = archmox."
+    ticket:
+      type: apiKey
+      in: cookie
+      name: ArchmoxAuthCookie
+      description: From POST /access/ticket. Unsafe methods need header CSRFPreventionToken.
+    apiToken:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: "ArchmoxAPIToken=<userid>!<tokenid>=<secret>"
+    peercred:
+      type: http
+      scheme: unix-peercred
+      description: Caller on /run/archmox/archmoxd.sock, identified by SO_PEERCRED.
+
+  parameters:
+    node: { name: node, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" } }
+    vmid: { name: vmid, in: path, required: true, schema: { type: integer, minimum: 100, maximum: 999999999 } }
+    storage: { name: storage, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_.-]{0,63}$" } }
+    userid: { name: userid, in: path, required: true, schema: { type: string }, description: "name@realm, URL-encoded" }
+    upid: { name: upid, in: path, required: true, schema: { type: string }, description: URL-encoded UPID }
+    snapname: { name: snapname, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9_-]{0,39}$" } }
+    pos: { name: pos, in: path, required: true, schema: { type: integer, minimum: 0 } }
+    guesttype: { name: guesttype, in: path, required: true, schema: { type: string, enum: [qemu, lxc] } }
+    timeframe: { name: timeframe, in: query, required: true, schema: { type: string, enum: [hour, day, week, month, year] } }
+    consoleTicket: { name: vncticket, in: query, required: true, schema: { type: string }, description: one-time console ticket }
+
+  requestBodies:
+    FWRule: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallRule" } } } }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Task:
+      description: Accepted; task started
+      content: { application/json: { schema: { $ref: "#/components/schemas/TaskRef" } } }
+    Updated:
+      description: Update result
+      content: { application/json: { schema: { type: object, properties: { changed: { type: boolean }, digest: { type: string } } } } }
+    ConfigUpdated:
+      description: Guest config update result
+      content: { application/json: { schema: { $ref: "#/components/schemas/ConfigUpdate" } } }
+    ConsoleTicket:
+      description: One-time console ticket (valid 60 s)
+      content: { application/json: { schema: { type: object, properties: { ticket: { type: string }, port: { type: integer }, ws_path: { type: string }, user: { type: string } } } } }
+    RRD:
+      description: Time series (one object per sample)
+      content: { application/json: { schema: { type: array, items: { type: object, additionalProperties: { type: number }, properties: { time: { type: integer } } } } } }
+    FWRules:
+      description: Ordered rules
+      content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FirewallRule" } } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [status, code, detail]
+      properties:
+        status: { type: integer }
+        code: { type: string, enum: [bad_request, validation_failed, unauthorized, forbidden, not_found, conflict, locked, no_quorum, node_offline, not_supported, internal, unavailable] }
+        detail: { type: string }
+        fields: { type: object, additionalProperties: { type: string } }
+    TaskRef:
+      type: object
+      required: [upid]
+      properties: { upid: { type: string, examples: ["UPID:omarchyhq:6745F1A2:00000001:qmstart:100:root@pam:"] } }
+    Task:
+      type: object
+      properties:
+        upid: { type: string }
+        node: { type: string }
+        type: { type: string }
+        id: { type: string }
+        user: { type: string }
+        starttime: { type: string, format: date-time }
+        endtime: { type: string, format: date-time }
+        status: { type: string, enum: [running, ok, error, stopped] }
+        exitstatus: { type: string }
+        progress: { type: number }
+    TaskLogLine:
+      type: object
+      properties: { n: { type: integer }, t: { type: string } }
+    Event:
+      type: object
+      properties:
+        type: { type: string }
+        node: { type: string }
+        id: { type: string }
+        time: { type: string, format: date-time }
+        data: {}
+    VersionInfo:
+      type: object
+      properties: { version: { type: string }, commit: { type: string }, api: { type: string }, node: { type: string } }
+    Check:
+      type: object
+      properties:
+        id: { type: string, examples: [swtpm, lxc, subuid, btrfs-nocow, tailscale, ufw-8007, docker-forward] }
+        status: { type: string, enum: [ok, warning, missing, error] }
+        message: { type: string }
+        fix: { type: string, description: suggested command (never run automatically) }
+    ConfigUpdate:
+      type: object
+      properties:
+        changed: { type: boolean }
+        digest: { type: string }
+        applied_live: { type: array, items: { type: string } }
+        pending: { type: array, items: { type: string }, description: keys that need a guest restart }
+        upid: { type: string, description: set when disk allocation/hotplug runs as a task }
+    ResizeRequest:
+      type: object
+      required: [disk, size]
+      properties:
+        disk: { type: string, examples: [virtio0, rootfs, mp0] }
+        size: { type: string, examples: ["+10G", "64G"], description: absolute or +delta; shrinking is refused }
+    CloneRequest:
+      type: object
+      required: [newid]
+      properties:
+        newid: { type: integer }
+        name: { type: string }
+        full: { type: boolean, description: "false = linked clone (from templates only)" }
+        storage: { type: string }
+        target: { type: string, description: target node (ENT) }
+        description: { type: string }
+    ApplyRequest:
+      type: object
+      properties:
+        dry_run: { type: boolean }
+        prune: { type: boolean }
+        owner: { type: string, default: config }
+        storages: { type: array, items: { $ref: "#/components/schemas/StorageConfig" } }
+        networks: { type: array, items: { $ref: "#/components/schemas/NetworkConfig" } }
+        users: { type: array, items: { $ref: "#/components/schemas/User" } }
+        groups: { type: array, items: { $ref: "#/components/schemas/Group" } }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        acl: { type: array, items: { $ref: "#/components/schemas/ACLEntry" } }
+        vms: { type: array, items: { $ref: "#/components/schemas/VMConfig" } }
+        cts: { type: array, items: { $ref: "#/components/schemas/CTConfig" } }
+        backup_jobs: { type: array, items: { $ref: "#/components/schemas/BackupJob" } }
+    ApplyResult:
+      type: object
+      properties:
+        changed: { type: boolean }
+        upid: { type: string }
+        changes:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [storage, network, user, group, role, acl, vm, ct, backup_job] }
+              id: { type: string }
+              action: { type: string, enum: [create, update, delete, noop] }
+              fields: { type: object, additionalProperties: { type: string } }
+              pending: { type: boolean }
+
+    # ---- guests
+    VMConfig:
+      type: object
+      properties:
+        vmid: { type: integer }
+        name: { type: string }
+        node: { type: string }
+        description: { type: string }
+        tags: { type: array, items: { type: string } }
+        ostype: { type: string, enum: [l26, win10, win11, other] }
+        machine: { type: string, examples: [q35, "pc-q35-11.1"] }
+        bios: { type: string, enum: [seabios, ovmf] }
+        efidisk: { $ref: "#/components/schemas/DiskConfig" }
+        secureboot: { type: boolean }
+        tpm: { type: object, properties: { version: { type: string, enum: ["2.0", "1.2"] }, volume: { type: string } } }
+        cpu:
+          type: object
+          properties:
+            sockets: { type: integer, minimum: 1 }
+            cores: { type: integer, minimum: 1 }
+            type: { type: string, examples: [host, x86-64-v3] }
+            limit: { type: number }
+            units: { type: integer }
+            flags: { type: string }
+        memory:
+          type: object
+          properties:
+            size: { type: integer, description: MiB }
+            balloon: { type: integer, description: MiB }
+            shared: { type: boolean }
+            hugepages: { type: boolean }
+        disks:
+          type: object
+          description: "keys: virtio0..15, scsi0..30, sata0..5, ide0..3, unusedN"
+          additionalProperties: { $ref: "#/components/schemas/DiskConfig" }
+        nets:
+          type: object
+          description: "keys: net0..net31"
+          additionalProperties: { $ref: "#/components/schemas/NICConfig" }
+        display: { type: object, properties: { type: { type: string, enum: [std, virtio, qxl, serial0, none] }, vnc_listen: { type: string, readOnly: true } } }
+        serials: { type: object, additionalProperties: { type: string, enum: [socket, pty] } }
+        agent: { type: object, properties: { enabled: { type: boolean }, fstrim_cloned_disks: { type: boolean } } }
+        boot:
+          type: object
+          properties:
+            order: { type: array, items: { type: string } }
+            onboot: { type: boolean }
+            startup: { $ref: "#/components/schemas/StartupOrder" }
+        cloudinit: { $ref: "#/components/schemas/CloudInitConfig" }
+        protection: { type: boolean }
+        template: { type: boolean }
+        lock: { type: string, readOnly: true }
+        libvirt:
+          type: object
+          readOnly: true
+          properties: { domain: { type: string }, uuid: { type: string }, adopted: { type: boolean }, adopted_at: { type: string, format: date-time } }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
+    DiskConfig:
+      type: object
+      required: [volume]
+      properties:
+        volume: { type: string, description: 'volid, "<storage>:<sizeGiB>" on create, "none", "cdrom", or "path:/abs"' }
+        media: { type: string, enum: [disk, cdrom] }
+        size: { type: integer, readOnly: true, description: bytes }
+        format: { type: string, enum: [raw, qcow2, vmdk] }
+        cache: { type: string, enum: [none, writeback, writethrough, directsync, unsafe] }
+        discard: { type: boolean }
+        ssd: { type: boolean }
+        iothread: { type: boolean }
+        aio: { type: string, enum: [native, io_uring, threads] }
+        readonly: { type: boolean }
+        backup: { type: boolean }
+        serial: { type: string }
+        limits: { type: object, properties: { mbps_rd: { type: integer }, mbps_wr: { type: integer }, iops_rd: { type: integer }, iops_wr: { type: integer } } }
+    NICConfig:
+      type: object
+      required: [model, network]
+      properties:
+        model: { type: string, enum: [virtio, e1000, e1000e, vmxnet3, rtl8139] }
+        mac: { type: string }
+        network: { type: string, description: archmox network id on the node (bridge or libvirt network) }
+        tag: { type: integer, minimum: 1, maximum: 4094 }
+        trunks: { type: array, items: { type: integer } }
+        mtu: { type: integer }
+        rate: { type: number, description: MB/s }
+        queues: { type: integer }
+        link_down: { type: boolean }
+        firewall: { type: boolean }
+    StartupOrder:
+      type: object
+      properties: { order: { type: integer }, up: { type: integer }, down: { type: integer } }
+    CloudInitConfig:
+      type: object
+      properties:
+        user: { type: string }
+        password: { type: string, writeOnly: true }
+        sshkeys: { type: array, items: { type: string } }
+        ipconfig:
+          type: object
+          additionalProperties: { type: object, properties: { ip: { type: string }, gw: { type: string }, ip6: { type: string }, gw6: { type: string } } }
+        nameserver: { type: string }
+        searchdomain: { type: string }
+        user_data: { type: string, description: snippets volid }
+        network_data: { type: string }
+        meta_data: { type: string }
+        upgrade: { type: boolean }
+    VMStatus:
+      type: object
+      properties:
+        vmid: { type: integer }
+        name: { type: string }
+        status: { type: string, enum: [running, stopped, paused, unknown] }
+        cpu: { type: number }
+        cpus: { type: integer }
+        mem: { type: integer }
+        maxmem: { type: integer }
+        disk: { type: integer }
+        maxdisk: { type: integer }
+        netin: { type: integer }
+        netout: { type: integer }
+        diskread: { type: integer }
+        diskwrite: { type: integer }
+        uptime: { type: integer }
+        pid: { type: integer }
+        agent: { type: boolean }
+        needs_restart: { type: boolean }
+        lock: { type: string }
+        ips: { type: array, items: { type: string } }
+    PendingChange:
+      type: object
+      properties: { key: { type: string }, value: {}, pending: {}, delete: { type: boolean } }
+    Snapshot:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        snaptime: { type: string, format: date-time }
+        vmstate: { type: boolean }
+        parent: { type: string }
+        current: { type: boolean }
+    CTConfig:
+      type: object
+      properties:
+        vmid: { type: integer }
+        hostname: { type: string }
+        node: { type: string }
+        description: { type: string }
+        tags: { type: array, items: { type: string } }
+        ostype: { type: string }
+        arch: { type: string, default: amd64 }
+        unprivileged: { type: boolean, default: true }
+        features: { type: object, properties: { nesting: { type: boolean }, keyctl: { type: boolean }, fuse: { type: boolean }, mknod: { type: boolean }, mount: { type: string } } }
+        cores: { type: integer }
+        cpulimit: { type: number }
+        cpuunits: { type: integer }
+        memory: { type: integer, description: MiB }
+        swap: { type: integer, description: MiB }
+        rootfs: { $ref: "#/components/schemas/MountPoint" }
+        mountpoints: { type: object, additionalProperties: { $ref: "#/components/schemas/MountPoint" } }
+        nets: { type: object, additionalProperties: { $ref: "#/components/schemas/CTNICConfig" } }
+        nameserver: { type: string }
+        searchdomain: { type: string }
+        onboot: { type: boolean }
+        startup: { $ref: "#/components/schemas/StartupOrder" }
+        protection: { type: boolean }
+        template: { type: boolean }
+        lock: { type: string, readOnly: true }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
+    MountPoint:
+      type: object
+      required: [volume]
+      properties:
+        volume: { type: string }
+        mp: { type: string }
+        size: { type: integer }
+        ro: { type: boolean }
+        backup: { type: boolean }
+        acl: { type: boolean }
+        quota: { type: boolean }
+    CTNICConfig:
+      type: object
+      required: [name, network]
+      properties:
+        name: { type: string }
+        network: { type: string }
+        hwaddr: { type: string }
+        ip: { type: string }
+        gw: { type: string }
+        ip6: { type: string }
+        gw6: { type: string }
+        tag: { type: integer }
+        mtu: { type: integer }
+        rate: { type: number }
+        firewall: { type: boolean }
+    CTStatus:
+      type: object
+      properties:
+        vmid: { type: integer }
+        name: { type: string }
+        status: { type: string, enum: [running, stopped, paused, unknown] }
+        cpu: { type: number }
+        cpus: { type: integer }
+        mem: { type: integer }
+        maxmem: { type: integer }
+        swap: { type: integer }
+        maxswap: { type: integer }
+        disk: { type: integer }
+        maxdisk: { type: integer }
+        netin: { type: integer }
+        netout: { type: integer }
+        uptime: { type: integer }
+        pid: { type: integer }
+        lock: { type: string }
+        ips: { type: array, items: { type: string } }
+    CTTemplate:
+      type: object
+      properties: { template: { type: string }, os: { type: string }, version: { type: string }, arch: { type: string }, url: { type: string }, sha256: { type: string }, source: { type: string } }
+
+    # ---- storage
+    ContentType: { type: string, enum: [images, rootdir, iso, vztmpl, backup, snippets, import] }
+    StorageConfig:
+      type: object
+      required: [storage, type]
+      properties:
+        storage: { type: string }
+        type: { type: string, enum: [dir, btrfs, lvmthin, nfs, zfspool] }
+        content: { type: array, items: { $ref: "#/components/schemas/ContentType" } }
+        nodes: { type: array, items: { type: string } }
+        shared: { type: boolean }
+        disabled: { type: boolean }
+        path: { type: string }
+        nocow: { type: boolean }
+        vgname: { type: string }
+        thinpool: { type: string }
+        server: { type: string }
+        export: { type: string }
+        options: { type: string }
+        pool: { type: string }
+        format: { type: string, enum: [raw, qcow2, vmdk] }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
+    StorageStatus:
+      type: object
+      properties:
+        storage: { type: string }
+        type: { type: string }
+        content: { type: array, items: { $ref: "#/components/schemas/ContentType" } }
+        active: { type: boolean }
+        enabled: { type: boolean }
+        shared: { type: boolean }
+        total: { type: integer }
+        used: { type: integer }
+        avail: { type: integer }
+        error: { type: string }
+    Volume:
+      type: object
+      properties:
+        volid: { type: string }
+        content: { $ref: "#/components/schemas/ContentType" }
+        format: { type: string }
+        size: { type: integer }
+        used: { type: integer }
+        vmid: { type: integer }
+        parent: { type: string }
+        ctime: { type: string, format: date-time }
+        notes: { type: string }
+        protected: { type: boolean }
+    Disk:
+      type: object
+      properties:
+        devpath: { type: string }
+        model: { type: string }
+        serial: { type: string }
+        size: { type: integer }
+        type: { type: string, enum: [nvme, ssd, hdd, usb, unknown] }
+        used: { type: string, description: "e.g. LUKS, mounted, LVM, partitions; empty = unused" }
+        health: { type: string }
+        wearout: { type: integer }
+
+    # ---- network
+    NetworkType: { type: string, enum: [bridge, bond, vlan, libvirt, physical] }
+    NetworkConfig:
+      type: object
+      required: [id, type]
+      properties:
+        id: { type: string }
+        node: { type: string }
+        type: { $ref: "#/components/schemas/NetworkType" }
+        autostart: { type: boolean }
+        comments: { type: string }
+        bridge_ports: { type: array, items: { type: string } }
+        vlan_aware: { type: boolean }
+        stp: { type: boolean }
+        slaves: { type: array, items: { type: string } }
+        bond_mode: { type: string }
+        bond_xmit_hash_policy: { type: string }
+        vlan_raw_device: { type: string }
+        vlan_id: { type: integer }
+        method: { type: string, enum: [static, dhcp, manual] }
+        cidr: { type: string }
+        gateway: { type: string }
+        cidr6: { type: string }
+        gateway6: { type: string }
+        mtu: { type: integer }
+        libvirt:
+          type: object
+          properties:
+            name: { type: string }
+            uuid: { type: string }
+            bridge: { type: string }
+            forward: { type: string, enum: [nat, route, isolated, open] }
+            cidr: { type: string }
+            dhcp_range: { type: array, items: { type: string }, minItems: 2, maxItems: 2 }
+            adopted: { type: boolean, readOnly: true }
+        active: { type: boolean, readOnly: true }
+        pending: { type: boolean, readOnly: true }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
+    NetworkApply:
+      type: object
+      properties: { apply_id: { type: string }, revert_at: { type: string, format: date-time }, upid: { type: string }, diff: { type: string } }
+    DNSConfig:
+      type: object
+      properties: { search: { type: string }, dns1: { type: string }, dns2: { type: string }, dns3: { type: string }, backend: { type: string, readOnly: true, description: "resolved | networkmanager | file" } }
+
+    # ---- firewall
+    FirewallRule:
+      type: object
+      required: [type, action]
+      properties:
+        pos: { type: integer, readOnly: true }
+        type: { type: string, enum: [in, out, group] }
+        action: { type: string }
+        macro: { type: string }
+        source: { type: string }
+        dest: { type: string }
+        proto: { type: string }
+        dport: { type: string }
+        sport: { type: string }
+        iface: { type: string }
+        log: { type: string, enum: [nolog, emerg, alert, crit, err, warning, notice, info, debug] }
+        comment: { type: string }
+        enable: { type: boolean }
+    FirewallOptions:
+      type: object
+      properties:
+        enable: { type: boolean }
+        policy_in: { type: string, enum: [ACCEPT, DROP, REJECT] }
+        policy_out: { type: string, enum: [ACCEPT, DROP, REJECT] }
+        digest: { type: string }
+
+    # ---- nodes / cluster
+    Node:
+      type: object
+      properties:
+        node: { type: string }
+        id: { type: string }
+        status: { type: string, enum: [online, offline, unknown] }
+        local: { type: boolean }
+        version: { type: string }
+        tailscale_ip: { type: string }
+        tailscale_dns: { type: string }
+        cpu: { type: number }
+        maxcpu: { type: integer }
+        mem: { type: integer }
+        maxmem: { type: integer }
+        uptime: { type: integer }
+        kernel: { type: string }
+        libvirt_version: { type: string }
+        qemu_version: { type: string }
+        lxc_version: { type: string }
+    Service:
+      type: object
+      properties: { name: { type: string }, desc: { type: string }, active: { type: string }, sub: { type: string }, enabled: { type: string } }
+    PackageUpdate:
+      type: object
+      properties: { name: { type: string }, old: { type: string }, new: { type: string }, affects: { type: string, enum: ["", qemu, libvirt, kernel, lxc, archmox] } }
+    ClusterOptions:
+      type: object
+      properties:
+        keyboard: { type: string }
+        console: { type: string, enum: [novnc, xtermjs] }
+        mac_prefix: { type: string, default: "52:54:00" }
+        next_id: { type: object, properties: { lower: { type: integer }, upper: { type: integer } } }
+        tag_style: { type: object, additionalProperties: true }
+        email_from: { type: string }
+        digest: { type: string }
+    ClusterNode:
+      type: object
+      properties:
+        node: { type: string }
+        id: { type: string }
+        tailscale_ip: { type: string }
+        tailscale_dns: { type: string }
+        role: { type: string, enum: [voter, nonvoter] }
+        leader: { type: boolean }
+        online: { type: boolean }
+        version: { type: string }
+        fingerprint: { type: string }
+        joined_at: { type: string, format: date-time }
+    ClusterStatus:
+      type: object
+      properties:
+        cluster_id: { type: string }
+        name: { type: string }
+        mode: { type: string, enum: [single, cluster] }
+        quorate: { type: boolean }
+        leader: { type: string }
+        nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" } }
+    PendingNode:
+      type: object
+      properties:
+        id: { type: string }
+        node: { type: string }
+        tailscale_ip: { type: string }
+        tailscale_dns: { type: string }
+        tags: { type: array, items: { type: string } }
+        version: { type: string }
+        fingerprint: { type: string }
+        guests: { type: integer }
+        conflicts: { type: array, items: { type: integer } }
+        state: { type: string, enum: [pending, joining, rejected, incompatible, await_consent] }
+        reason: { type: string }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+    Invitation:
+      type: object
+      properties:
+        id: { type: string }
+        cluster_id: { type: string }
+        cluster_name: { type: string }
+        from_node: { type: string }
+        from_ip: { type: string }
+        fingerprint: { type: string }
+        received_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    PeerHello:
+      type: object
+      properties:
+        node_id: { type: string }
+        node: { type: string }
+        version: { type: string }
+        protocol: { type: string }
+        cluster_id: { type: string }
+        cluster_name: { type: string }
+        member_count: { type: integer }
+        fresh: { type: boolean }
+        guests: { type: array, items: { type: integer } }
+        fingerprint: { type: string }
+    JoinOffer:
+      type: object
+      properties:
+        offer_id: { type: string }
+        cluster_id: { type: string }
+        cluster_name: { type: string }
+        ca_cert: { type: string }
+        join_secret: { type: string }
+        leader_addr: { type: string }
+        leader_fingerprint: { type: string }
+        expires_at: { type: string, format: date-time }
+    JoinRequest:
+      type: object
+      properties:
+        offer_id: { type: string }
+        join_secret: { type: string }
+        csr: { type: string, description: PEM }
+        node: { $ref: "#/components/schemas/Node" }
+        guests: { type: array, items: { $ref: "#/components/schemas/GuestIndexEntry" } }
+    JoinResponse:
+      type: object
+      properties:
+        node_cert: { type: string }
+        ca_cert: { type: string }
+        role: { type: string, enum: [voter, nonvoter] }
+        peers: { type: array, items: { type: object, properties: { id: { type: string }, addr: { type: string } } } }
+        cluster_id: { type: string }
+    GuestIndexEntry:
+      type: object
+      properties: { vmid: { type: integer }, type: { type: string, enum: [qemu, lxc] }, node: { type: string }, name: { type: string } }
+    Resource:
+      type: object
+      properties:
+        id: { type: string, examples: ["qemu/100", "node/omarchyhq", "storage/omarchyhq/local"] }
+        type: { type: string, enum: [node, qemu, lxc, storage, network] }
+        node: { type: string }
+        vmid: { type: integer }
+        name: { type: string }
+        status: { type: string }
+        cpu: { type: number }
+        maxcpu: { type: integer }
+        mem: { type: integer }
+        maxmem: { type: integer }
+        disk: { type: integer }
+        maxdisk: { type: integer }
+        uptime: { type: integer }
+        tags: { type: array, items: { type: string } }
+        template: { type: boolean }
+        storage: { type: string }
+        lock: { type: string }
+
+    # ---- access
+    User:
+      type: object
+      required: [userid]
+      properties:
+        userid: { type: string, examples: ["ionutz@pam", "ionutz.jr@gmail.com@tailscale"] }
+        enable: { type: boolean, default: true }
+        expire: { type: string, format: date-time }
+        firstname: { type: string }
+        lastname: { type: string }
+        email: { type: string }
+        comment: { type: string }
+        groups: { type: array, items: { type: string } }
+        password: { type: string, writeOnly: true, description: local realm only }
+        managed_by: { type: string, readOnly: true }
+        digest: { type: string }
+    Group:
+      type: object
+      required: [groupid]
+      properties: { groupid: { type: string }, comment: { type: string }, members: { type: array, items: { type: string }, readOnly: true }, managed_by: { type: string, readOnly: true } }
+    Role:
+      type: object
+      required: [roleid, privs]
+      properties: { roleid: { type: string }, privs: { type: array, items: { type: string } }, builtin: { type: boolean, readOnly: true }, managed_by: { type: string, readOnly: true } }
+    ACLEntry:
+      type: object
+      required: [path, type, ugid, roleid]
+      properties:
+        path: { type: string, examples: ["/", "/vms/100", "/storage/local", "/network/omarchyhq/default"] }
+        type: { type: string, enum: [user, group, token] }
+        ugid: { type: string }
+        roleid: { type: string }
+        propagate: { type: boolean, default: true }
+        managed_by: { type: string, readOnly: true }
+    APIToken:
+      type: object
+      properties:
+        tokenid: { type: string }
+        userid: { type: string, readOnly: true }
+        comment: { type: string }
+        expire: { type: string, format: date-time }
+        privsep: { type: boolean, default: true }
+        created_at: { type: string, format: date-time, readOnly: true }
+    APITokenSecret:
+      type: object
+      properties: { full_tokenid: { type: string }, value: { type: string } }
+    Realm:
+      type: object
+      properties: { realm: { type: string, enum: [pam, local, tailscale] }, type: { type: string }, comment: { type: string }, default: { type: boolean } }
+    Ticket:
+      type: object
+      properties: { username: { type: string }, ticket: { type: string }, csrf_token: { type: string }, expires: { type: string, format: date-time } }
+    Me:
+      type: object
+      properties:
+        userid: { type: string }
+        tokenid: { type: string }
+        method: { type: string, enum: [peercred, tailscale, ticket, token, cluster] }
+        display_name: { type: string }
+        permissions: { type: object, additionalProperties: { type: array, items: { type: string } } }
+
+    # ---- adoption
+    AdoptCandidate:
+      type: object
+      properties:
+        kind: { type: string, enum: [vm, network, storage] }
+        name: { type: string }
+        uuid: { type: string }
+        state: { type: string }
+        managed: { type: boolean }
+        vmid: { type: integer }
+        disks:
+          type: array
+          items: { type: object, properties: { target: { type: string }, path: { type: string }, slot: { type: string }, volid: { type: string }, storage: { type: string } } }
+        issues:
+          type: array
+          items: { type: object, properties: { severity: { type: string, enum: [info, warning, blocker] }, message: { type: string } } }
+    AdoptRequest:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [vm, network] }
+        name: { type: string }
+        vmid: { type: integer }
+        dry_run: { type: boolean }
+        create_storage: { type: boolean }
+        handover_autostart: { type: boolean, default: false }
+
+    # ---- backup
+    PruneSettings:
+      type: object
+      properties:
+        keep_last: { type: integer }
+        keep_hourly: { type: integer }
+        keep_daily: { type: integer }
+        keep_weekly: { type: integer }
+        keep_monthly: { type: integer }
+        keep_yearly: { type: integer }
+    BackupJob:
+      type: object
+      required: [id, schedule, storage]
+      properties:
+        id: { type: string }
+        enabled: { type: boolean }
+        schedule: { type: string, description: systemd calendar spec }
+        storage: { type: string }
+        node: { type: string }
+        all: { type: boolean }
+        vmids: { type: array, items: { type: integer } }
+        exclude: { type: array, items: { type: integer } }
+        mode: { type: string, enum: [snapshot, suspend, stop] }
+        compress: { type: string, enum: [none, zstd, gzip, lzo] }
+        retention: { $ref: "#/components/schemas/PruneSettings" }
+        notes_template: { type: string }
+        managed_by: { type: string, readOnly: true }
+    BackupRequest:
+      type: object
+      required: [vmids, storage]
+      properties:
+        vmids: { type: array, items: { type: integer } }
+        storage: { type: string }
+        mode: { type: string, enum: [snapshot, suspend, stop], default: snapshot }
+        compress: { type: string, enum: [none, zstd, gzip, lzo], default: zstd }
+        notes: { type: string }
+        protected: { type: boolean }
+    RestoreRequest:
+      type: object
+      required: [archive, vmid]
+      properties:
+        archive: { type: string }
+        vmid: { type: integer }
+        storage: { type: string }
+        unique: { type: boolean }
+        force: { type: boolean }
+        start: { type: boolean }
+    NotificationTarget:
+      type: object
+      properties:
+        type: { type: string, enum: [none, sendmail, webhook] }
+        mailto: { type: string }
+        webhook_url: { type: string }
+        on: { type: array, items: { type: string, enum: [backup-failed, backup-ok, updates, needs-restart, cluster] } }

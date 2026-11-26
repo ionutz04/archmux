@@ -1,0 +1,11 @@
+namespace: archmox
+name: platform
+version: 0.1.0
+readme: README.md
+authors: [archmox]
+description: Deploy and manage archmox (Proxmox-like platform for Arch Linux) declaratively.
+license: [GPL-3.0-or-later]
+tags: [virtualization, libvirt, lxc, archlinux, tailscale]
+dependencies: {}
+repository: file:///home/ionutz/archmox
+build_ignore: ["*.tar.gz"]

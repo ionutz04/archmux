@@ -1,0 +1,14 @@
+[Unit]
+Description=archmox guest start/stop ordering (onboot, startup order)
+After=archmoxd.service libvirt-guests.service
+Requires=archmoxd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/archmox node startall --onboot
+ExecStop=/usr/bin/archmox node stopall
+TimeoutStopSec=30min
+
+[Install]
+WantedBy=multi-user.target

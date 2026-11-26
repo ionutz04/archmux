@@ -1,0 +1,50 @@
+# archmox developer Makefile (owned by WP-core; `pkg` targets by WP-pkg)
+GO        ?= go
+VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
+COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+LDFLAGS   := -X archmox.dev/archmox/internal/version.Version=$(VERSION) -X archmox.dev/archmox/internal/version.Commit=$(COMMIT)
+GOTAGS    ?=
+
+.PHONY: all build web test test-integration test-root vet fmt lint routes run-dev run-proxy-dev pkg clean openapi-check
+
+all: build
+
+build:
+	$(GO) build -tags '$(GOTAGS)' -ldflags '$(LDFLAGS)' -o bin/archmoxd ./cmd/archmoxd
+	$(GO) build -ldflags '$(LDFLAGS)' -o bin/archmox ./cmd/archmox
+
+web:
+	cd web && npm ci && npm run build
+
+test:
+	$(GO) test ./...
+
+test-integration:
+	ARCHMOX_IT=1 $(GO) test -tags integration ./...
+
+test-root:
+	sudo -E ARCHMOX_IT=1 $(GO) test -tags 'integration root' ./...
+
+vet:
+	$(GO) vet ./...
+
+fmt:
+	gofmt -s -w cmd internal web/embed.go
+
+routes: build
+	./bin/archmoxd routes
+
+openapi-check:
+	python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml'))" && echo "openapi.yaml parses"
+
+run-dev: build
+	sudo ./bin/archmoxd daemon --config dev/dev.yaml
+
+run-proxy-dev: build
+	./bin/archmoxd proxy --config dev/dev.yaml
+
+pkg:
+	cd packaging && makepkg -f
+
+clean:
+	rm -rf bin packaging/src packaging/pkg packaging/*.pkg.tar.*

@@ -1,0 +1,9 @@
+# Copy to ansible/inventory.yml (git-ignored) and adjust.
+all:
+  children:
+    archmox:
+      hosts:
+        omarchyhq:
+          ansible_host: 192.168.88.55     # or omarchyhq.tailf118d9.ts.net
+          ansible_user: ionutz
+          ansible_become: true

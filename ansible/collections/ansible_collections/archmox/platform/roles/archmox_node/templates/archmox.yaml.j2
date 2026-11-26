@@ -1,0 +1,30 @@
+# Managed by Ansible (archmox.platform.archmox_node). Schema: docs/ARCHITECTURE.md §6.
+version: 1
+node:
+  name: {{ archmox_node_name }}
+tailscale:
+  serve:
+    enabled: {{ archmox_serve_enabled | bool | lower }}
+    https_port: {{ archmox_serve_port }}
+listen:
+  cluster_port: {{ archmox_cluster_port }}
+auth:
+  tailscale:
+    enabled: true
+    users:
+{% for u in archmox_tailscale_users %}
+      - login: {{ u.login }}
+        roles: {{ u.roles | to_json }}
+        path: {{ u.path | default('/') }}
+{% endfor %}
+cluster:
+  discovery:
+    enabled: true
+    tags: {{ archmox_discovery_tags | to_json }}
+  auto_accept: {{ archmox_auto_accept }}
+  join:
+    accept_invitations: {{ archmox_accept_invitations }}
+network:
+  backend: {{ archmox_network_backend }}
+firewall:
+  enabled: {{ archmox_firewall_enabled | bool | lower }}

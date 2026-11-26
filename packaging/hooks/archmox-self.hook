@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = archmox
+
+[Action]
+Description = archmox: restarting archmox daemons (guests are not affected)
+When = PostTransaction
+Exec = /bin/sh -c 'systemctl daemon-reload; systemctl try-restart archmoxd.service archmox-proxy.service'

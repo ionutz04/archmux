@@ -1,0 +1,53 @@
+# Owned by WP-ansible. Skeleton: install, configure, enable, apply.
+- name: Copy the archmox package to the node
+  ansible.builtin.copy:
+    src: "{{ archmox_pkg_file }}"
+    dest: "/var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
+    mode: "0644"
+  when: archmox_pkg_file | length > 0
+
+- name: Install archmox (pulls in libvirt, swtpm, lxc, ... from the repos)
+  community.general.pacman:
+    name: "/var/cache/pacman/pkg/{{ archmox_pkg_file | basename }}"
+    state: present
+  when: archmox_pkg_file | length > 0
+
+- name: Write /etc/archmox/archmox.yaml
+  ansible.builtin.template:
+    src: archmox.yaml.j2
+    dest: /etc/archmox/archmox.yaml
+    owner: root
+    group: archmox
+    mode: "0640"
+    validate: /usr/bin/archmoxd check --config %s
+  notify: Reload archmoxd
+
+- name: Enable archmox services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ archmox_enable_services }}"
+
+- name: Publish the UI on the tailnet (tailscale serve, archmox port only)
+  ansible.builtin.systemd_service:
+    name: archmox-serve
+    enabled: "{{ archmox_serve_enabled }}"
+    state: "{{ 'started' if archmox_serve_enabled else 'stopped' }}"
+
+- name: Allow the cluster port on tailscale0 (ufw)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: tailscale0
+    port: "{{ archmox_cluster_port | string }}"
+    proto: tcp
+    comment: archmox cluster
+  when: archmox_cluster_open_port
+
+- name: Apply declarative resources
+  archmox.platform.archmox_apply:
+    resources: "{{ archmox_resources }}"
+    prune: "{{ archmox_resources_prune }}"
+    owner: ansible
+  when: archmox_resources | length > 0

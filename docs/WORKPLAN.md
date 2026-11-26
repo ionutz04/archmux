@@ -1,0 +1,382 @@
+# archmox work plan
+
+Companion to `docs/ARCHITECTURE.md` (design) and `api/openapi.yaml` (REST contract). Each work package (WP) has an owned directory set, explicit inputs and outputs, acceptance tests, a difficulty rating and its root needs.
+
+Difficulty: **normal**, **hard**, **very-hard**. The last is reserved for genuinely hard parts: the libvirt XML merge and hotplug model (WP-vm) and Raft membership with join/discovery (WP-cluster).
+
+---
+
+## 1. Rules for all work packages
+
+### 1.1 Ownership
+
+- Edit only your **owned paths**. If you need something from another WP, code against its **consumer interface** (`storage.Manager`, `network.Resolver`, `cluster.Service`, `hypervisor.Driver`, `container.Driver`, `auth.Checker`, `tasks.Manager`) and use a fake in tests.
+- **Contract files** are owned by WP-core:
+  - `internal/api/*`
+  - `internal/config/config.go`
+  - `internal/store/store.go`
+  - `internal/server/module.go`
+  - `internal/auth/auth.go` and `internal/auth/privs.go` (co-owned with WP-auth)
+  - `api/openapi.yaml`
+
+  Any WP may make **additive** edits to them: a new type, a new optional field, a new store key helper, a new path in its own tag section of the OpenAPI file. Make the Go and OpenAPI change in the same commit, and add a line to §5 "Contract changes". Renaming, removing or changing the meaning of a field needs the owning WP's agreement, recorded in §5.
+- **Consumer interfaces** (`internal/hypervisor`, `internal/container`, the `Manager`/`Resolver`/`Service` interfaces) belong to the implementing WP. You may add methods; changing or removing one needs the consumers' agreement.
+- `cmd/archmoxd/main.go` is pre-wired. Don't edit it, except WP-core adding subcommands.
+- CLI: WP-core owns `internal/cli/cli.go` (framework). Each area adds its commands in `internal/cli/<area>.go` through `init()` + `Register`, as listed in each WP.
+- `go.mod`/`go.sum`: WP-core adds the baseline dependencies in phase 0 (§3). Later additions: `go get <mod>@<version> && go mod tidy`. Resolve merge conflicts by re-running `go mod tidy`, never by hand. Pin versions; use only pure-Go modules except `msteinert/pam` (cgo, build tag `pam`).
+
+### 1.2 Git
+
+- The repo is `/home/ionutz/archmox`, branch `main`. Each WP works on `wp/<name>` (a git worktree is recommended: `git worktree add ../archmox-wp-<name> -b wp/<name>`). The coordinator merges to `main`. Rebase onto `main` at least daily.
+- Every commit must keep `go build ./... && go vet ./... && go test ./...` green (the default test set needs no root and no network).
+- Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never push anywhere.
+
+### 1.3 Tests
+
+| Layer | How | Tag/env |
+|---|---|---|
+| Unit | fakes (`store.NewMemory()`, fake drivers), golden files in `testdata/` | default |
+| Integration (no root) | real libvirt `qemu:///system` (ionutz is in group `libvirt`), real tailscaled LocalAPI (read-only) | `-tags integration`, `ARCHMOX_IT=1` |
+| Root | storage (chattr, LVM loop devices, NFS), LXC, network, nft, package install | `-tags root`, run via `sudo -E go test` |
+
+### 1.4 Host safety rules (omarchyhq is a live workstation)
+
+1. **Never touch** `ubuntu2204`, libvirt networks `default`/`sportradar`, `/var/lib/libvirt/images/*`, Docker, ufw, NetworkManager connections not named `archmox-*`, or the Tailscale configuration (`tailscale up/set/serve reset`). The only exceptions are WP-migrate's final, user-approved adoption run and WP-pkg's user-approved `archmox-serve` enablement.
+2. Test guests: names `amx-test-*`, VMIDs **9000 to 9099** (VMs) and **9100 to 9199** (CTs). Test storage: `/var/lib/archmox-test/`. Test libvirt networks: `amxtest*` (isolated mode only). Test bridges: `amxtbr*` with **no physical ports**. Clean up in `t.Cleanup`.
+3. Never bridge or reconfigure `enp86s0` or `wlo1`. Never change routes.
+4. Test nft tables are named `archmox_test`. Never `nft flush ruleset`.
+5. Test daemons run with `--config dev/<wp>.yaml` and their own state dir, sockets under `/tmp/archmox-<wp>/`, and `listen.cluster_port` 18007+ (bound to 127.0.0.1 in tests).
+6. Root is available through the user's temporary sudoers drop-in `/etc/sudoers.d/archmox-dev`. Use it only for the root-tagged tests and the steps listed under "Root" below. Remind the user to remove the drop-in when the build is finished.
+
+## 2. Work packages
+
+### WP-core: daemon, server, config, store wiring, tasks, events, apply engine, CLI framework, host endpoints, proxy (hard)
+
+- **Owned:** `cmd/`, `internal/{api,config,store,server,events,tasks,apply,system,host,proxy,cli/cli.go,version}`, `Makefile`, `dev/`, contract files (§1.1).
+- **Inputs:** ARCHITECTURE §3, 4, 6, 13, 14, 16. OpenAPI tags `system` and `nodes`.
+- **Outputs:**
+  - Phase 0 (blocking, first ~day):
+    1. baseline deps in go.mod (§3)
+    2. YAML loading (`config.Load` with `KnownFields`)
+    3. `tasks.Manager` implementation (bbolt index + log files, abort, locks via store CAS)
+    4. cobra CLI framework with `Register(func(*App) *cobra.Command)`, `--output json|yaml|table`, the `archmox api` (pvesh) command and wait-for-task helpers
+    5. `gofmt` of the skeleton
+    6. a route-registration test that inits all modules (catches ServeMux pattern conflicts)
+    7. `make build test vet`
+  - Then:
+    - SSE `/events`, `/apply` engine (dry-run, ordering, owner/prune semantics), `/cluster/resources` aggregation (local plus a fan-out hook for WP-cluster), `/cluster/tasks`, `/cluster/options`
+    - host module: `/nodes`, status, prereqs checks, services (allow-list), journal, DNS/time, power, `termproxy` host shell, startall/stopall, updates, stats collector with RRD ring buffers and all `rrddata` endpoints
+    - proxy hardening (WebSocket passthrough test, header stripping test)
+    - `archmoxd tsserve up|down` (calls `tailscale serve`, refuses foreign ports)
+    - `archmoxd check`
+    - `sd_notify` READY (then WP-pkg switches the unit to `Type=notify`)
+    - config reload on SIGHUP
+    - audit log line per mutating request
+    - CLI commands: `archmox node ...`, `archmox task ...`, `archmox apply -f`, `archmox config apply|check`, `archmox setup` (writes an initial archmox.yaml)
+- **Acceptance:**
+  - `go build ./... && go vet ./... && go test ./...` green.
+  - The daemon runs as root with a dev config. `archmox version` via the socket shows both versions. A non-root uid outside group archmox is refused at the socket. A peercred non-root user in group archmox gets 403 on admin routes.
+  - Proxy test: a request with forged `Tailscale-User-Login` on the HTTP listener is not trusted. The same header on the serve socket reaches the daemon as `X-Archmox-Tailscale-Login`. Client-sent `X-Archmox-*` is stripped.
+  - A task test covers start, log, abort and the "daemon restarted" state, and that a lock conflict returns `locked`.
+  - Apply test: same input twice gives the second result `changed=false`; prune removes only `managed_by=owner`.
+  - `archmoxd routes` output vs `api/openapi.yaml`: CI script `scripts/route-drift.sh` reports paths implemented but not in the spec as errors, and paths in the spec but not implemented as warnings.
+  - Stats: 10 s samples for the node visible in `rrddata?timeframe=hour`.
+- **Root:** to run the daemon for real (socket in /run, PAM, journal). Unit tests need no root.
+- **Milestones:** M1 (core), M3 (host, stats, consoles infrastructure), M5 (startall), M7 (updates).
+
+### WP-auth: authentication, RBAC, access API (hard)
+
+- **Owned:** `internal/access/`, `internal/auth/` (co-owned contract), `internal/cli/access.go`, `packaging/pam/archmox` (content; WP-pkg installs it).
+- **Inputs:** ARCHITECTURE §8. OpenAPI tag `access`. `store.Store`, `config.AuthConfig`.
+- **Outputs:**
+  - `Authenticator` with all five methods (§8.2), PAM via `msteinert/pam/v2` (build tag `pam`; a stub without it), local realm (argon2id), tickets with rotating HMAC keys, CSRF rules (§8.3), API tokens (hash storage, privsep)
+  - Tailscale mapping from `auth.tailscale.users` applied as `managed_by: config` users and ACLs; autocreate; app-capability `ExtraRoles`
+  - `Checker` with Proxmox-style propagation semantics (§8.4)
+  - `/access/*` endpoints, the login rate limiter, `Reconciler`s for kinds `user`, `group`, `role`, `acl`
+  - `/access/me`, `/access/permissions`
+  - CLI `archmox access user|group|role|acl|token ...`
+- **Acceptance:**
+  - A table-driven RBAC test suite (≥ 40 cases) covering propagation, user-over-group precedence, NoAccess override, token privsep intersection, root bypass and ExtraRoles.
+  - A ticket test: forged, expired and old-key-rotated tickets.
+  - CSRF tests: POST with ticket but no token gives 403; tailscale without `X-Requested-With` gives 403; a foreign `Origin` gives 403.
+  - A token test: the secret is shown once, the hash is stored, `expire` is enforced.
+  - A PAM test (root tag): a throwaway local user `amxtest` created by the test (`useradd`, removed in cleanup) logs in, and a wrong password gives 401 after a ≥ 2 s delay.
+  - Through the proxy socket with a Tailscale header for `ionutz.jr@gmail.com`, `GET /access/me` returns `method=tailscale` and Administrator privileges given the default mapping.
+- **Root:** the PAM tests only.
+- **Milestones:** M1 (peercred, PAM, tickets, tokens, tailscale), M6 (roles, ACL, groups, admin UI support).
+
+### WP-cluster: Raft store, discovery, join, forwarding (very-hard)
+
+- **Owned:** `internal/cluster/`, `internal/tailscale/`, `internal/cli/cluster.go`.
+- **Inputs:** ARCHITECTURE §7, §9.2. OpenAPI tags `cluster` and `peer`. `store.Store` contract, `server.Forward` hook.
+- **Outputs:**
+  - `cluster.OpenStore`: hashicorp/raft + raft-boltdb/v2, a JSON FSM implementing `store.Store` (CAS, Txn, Watch, ReadBarrier), single-voter bootstrap, address recovery, leader write forwarding
+  - node identity and PKI (CA, node certs, renewal)
+  - the peer listener on `<ts-ip>:8007` with an ALPN mux (Raft stream layer + peer HTTP)
+  - discovery loop (LocalAPI status + whois + hello)
+  - pending list, accept/reject, invitations, auto-accept policy, the join handshake (§7.5) including re-import of node-scoped docs and VMID conflict detection
+  - voter rebalancing, member removal, `recover --standalone`
+  - `Service.Forward` (HTTP and WebSocket) with forwarded-principal trust only over member mTLS
+  - `AllocVMID`/`ReleaseVMID`, `/cluster/nextid`, the `/cluster/resources` fan-out hook, `cluster.*` events
+  - CLI `archmox cluster status|nodes|pending|accept|reject|remove|invitations|recover`
+- **Acceptance:**
+  - Store conformance suite (shared with `store.Memory`): CAS create/update/delete, Txn atomicity, Watch ordering, a revision that never decreases.
+  - In-process multi-node tests (3 daemons on 127.0.0.1:18007..18009 with a fake Tailscale client):
+    - single-node bootstrap
+    - join of a fresh node (auto)
+    - join requiring consent (`accept_invitations: never`), accepted on the candidate
+    - VMID conflict leading to `incompatible`
+    - a 2-node cluster where the second node is a nonvoter, and losing it keeps writes working
+    - a 3-node cluster tolerating one failure
+    - removal
+    - `recover --standalone`
+    - forwarding a request to another node with the RBAC evaluated there
+    - forwarding a WebSocket
+  - Security tests: hello needs a tagged WhoIs; join-offer without a member cert is refused; join with a reused/expired secret is refused; a forwarded-principal header over non-mTLS is ignored.
+  - Live read-only integration (`integration` tag): discovery against the real tailnet lists no candidates (no `tag:archmox` peers today) and does not error. The local node appears in `/cluster/status` as `single`.
+- **Root:** none for tests (bind to 127.0.0.1 high ports). The real daemon runs as root (WP-core).
+- **Milestones:** M1 (single-node Raft, status, discovery, pending UI support). The join flow is implemented in M1 too (user requirement), even though only one node exists.
+
+### WP-vm: libvirt VM layer (very-hard)
+
+- **Owned:** `internal/vm/`, `internal/qmp/`, `internal/hypervisor/` (consumer contract), `internal/cli/vm.go` (`archmox vm ...`, qm-like).
+- **Inputs:** ARCHITECTURE §5. OpenAPI tag `qemu`. `storage.Manager`, `network.Resolver`, `cluster.Service` (all may be nil or faked early). Fixtures in `internal/vm/testdata/` (ubuntu2204 inactive/live XML from this host).
+- **Outputs:**
+  - go-libvirt connection management with reconnect and an event loop
+  - `VMConfig` ↔ XML parse and **merge renderer** (§5.2)
+  - create (disk allocation via storage, ISO/cdrom, OVMF/secure boot, swtpm TPM, machine pinning, cloud-init NoCloud ISO)
+  - lifecycle tasks, status/current with agent IPs and needs-restart, the pending/hotplug model
+  - resize, move_disk (libvirt blockcopy), clone (full/linked), template, snapshots via libvirt (internal qcow2; storage-native via `storage.Manager` where supported)
+  - VNC proxy (socket and TCP endpoints), serial termproxy, agent commands, unlock, delete with disk cleanup
+  - `hypervisor.Driver` implementation (used by adopt and backup), `Reconciler` for kind `vm`
+- **Acceptance:**
+  - **Golden round-trip:** for every XML in `testdata/`, `render(parse(x), base=x)` is canonically equal to `x` (canonical = sorted attributes, normalized whitespace). `ubuntu2204.inactive.xml` keeps virtiofs, memfd, watchdog, rng, controllers and addresses byte-for-byte after canonicalization.
+  - Merge tests: changing `memory.size`, `cpu.cores`, adding `net1`, or changing a disk's cache alters only those elements.
+  - Integration (no root; uses storage `/var/lib/archmox-test` through a fake `storage.Manager` that returns paths readable by libvirt-qemu, or the real storage WP when merged): create `amx-test-9001` (q35, OVMF, 1 GiB, cloud-init, NIC on an isolated `amxtest0` network), start it, VNC WebSocket handshake returns the RFB banner, shutdown with timeout, snapshot create/rollback/delete, clone full, hot-add a disk and see it in the live XML, a cold-only change listed in `/pending`, delete it and its disks.
+  - The needs-restart check: a guest whose `/proc/<pid>/exe` is unchanged reports false.
+  - Never modifies domains without archmox metadata (test: listing `ubuntu2204` is read-only).
+- **Root:** for storage paths outside the user's reach, swtpm state, and running the real daemon. Most integration tests run as ionutz via the libvirt group.
+- **Milestones:** M2 (lifecycle, create, disks, NICs, display, needs-restart, unlock), M3 (consoles), M5 (hotplug/pending, cloud-init, templates, clones, snapshots, agent, move/resize).
+
+### WP-ct: LXC containers (hard)
+
+- **Owned:** `internal/ct/`, `internal/container/` (consumer contract), `internal/cli/ct.go` (`archmox ct ...`, pct-like), `packaging/systemd/archmox-ct@.service` (content; WP-pkg installs it).
+- **Inputs:** ARCHITECTURE §10. OpenAPI tag `lxc`. `storage.Manager`, `network.Resolver`, `cluster.Service`.
+- **Outputs:**
+  - lxc config rendering, template index + download (SHA-256 verified)
+  - create from vztmpl (unprivileged by default, idmap, subuid/subgid check)
+  - in-rootfs setup per distro family (hostname, network, root password/keys)
+  - lifecycle via `archmox-ct@<vmid>.service` (systemd D-Bus), status (cgroup v2 stats, IPs via `lxc-info`)
+  - console/shell termproxy (pty), mount points and bind mounts, resize, move_volume, snapshots and clones via `storage.Manager`, pending changes, freeze/unfreeze
+  - `container.Driver`, `Reconciler` for kind `ct`
+- **Acceptance (root tag):**
+  - Create `amx-test-9101` from a Debian 13 and an Alpine template on test storage, with a NIC on the `amxtest0` network.
+  - Start it; DHCP gives an IP; `exec` of `cat /etc/hostname` matches.
+  - Console WebSocket shows a login prompt.
+  - Memory limit is visible in the cgroup.
+  - Snapshot and rollback restore a file. A linked clone of a template boots.
+  - `systemctl restart archmoxd` leaves the container running.
+  - Delete removes the volumes.
+  - Unit tests: config rendering golden files, per-distro network file generation.
+- **Root:** yes (lxc, subuid, cgroups). The `lxc` and `lxcfs` packages must be installed first (WP-pkg dependency, or `pacman -S lxc lxcfs` by the user).
+- **Milestones:** M8.
+
+### WP-storage: storage plugins, volumes, disks (hard)
+
+- **Owned:** `internal/storage/`, `internal/cli/storage.go` (`archmox storage ...`, pvesm-like).
+- **Inputs:** ARCHITECTURE §11. OpenAPI tag `storage` (except `prunebackups`). `store.Store`, tasks.
+- **Outputs:**
+  - the `Manager` implementation
+  - plugins `dir` (with nocow), `btrfs`, `lvmthin`, `nfs` (transient systemd mount units), and `zfspool` (registered only if `zfs` exists)
+  - volume naming and listing per content type, alloc/free/resize/snapshot/clone/path/features
+  - `FindByPath` and `Ensure` for adoption (dir storages accept top-level image files for adopted guests)
+  - upload (multipart, streamed to a temp file on the target storage, checksum) and download-url tasks
+  - storage status and RRD feed
+  - `disks/*` (lsblk JSON, smartctl, guarded destructive operations), `scan/nfs`
+  - `Reconciler` for kind `storage`
+  - default `local` storage seeding on first start
+- **Acceptance:**
+  - Unit: volid parsing/naming, `FindByPath` mapping.
+  - Root tag:
+    - a dir storage on a btrfs test dir gets `+C` on `images/` (lsattr shows C) and a qcow2 alloc/resize/snapshot/clone/free cycle works
+    - a btrfs plugin subvolume per disk with snapshot and rollback
+    - lvmthin on a loop device (`losetup` of a sparse file in `/var/lib/archmox-test`): alloc/snapshot/clone/free, then the loop is detached
+    - NFS against a local `nfs-server` export of a test dir, only if `nfs-utils` is installed (skipped otherwise); the mount is visible from the host namespace (`findmnt` outside the daemon)
+    - destructive disk operations refuse the root NVMe and anything mounted
+  - Upload of a 10 MiB ISO with a correct checksum succeeds; a wrong checksum fails and leaves no file.
+- **Root:** yes (chattr, losetup, LVM, mounts).
+- **Milestones:** M2 (dir, volumes, content, upload/download, defaults), M5 (lvmthin, nfs, disks), btrfs as ADV in M5 if time allows.
+
+### WP-net: networking and firewall (hard)
+
+- **Owned:** `internal/network/`, `internal/firewall/`, `internal/cli/network.go` (`archmox network ...`, `archmox firewall ...`).
+- **Inputs:** ARCHITECTURE §12. OpenAPI tags `network` and `firewall`. `store.Store`, tasks.
+- **Outputs:**
+  - the `Resolver` implementation
+  - libvirt network management (create/update via XML merge, leases, adoption `RegisterLibvirt`)
+  - backends: NetworkManager (D-Bus, connections `archmox-*`, Checkpoint API) and networkd (files + reload)
+  - pending → apply → confirm with auto-revert, `docker_compat` DOCKER-USER rules
+  - `Reconciler` for kind `network`
+  - firewall compiler (`inet archmox`, `bridge archmox`, atomic replace, macros, anti-lockout validation), guest NIC rules keyed by tap/veth, log viewer
+- **Acceptance:**
+  - Unit: NM settings dicts and networkd file rendering (golden files), firewall compile (golden nft scripts), anti-lockout refusal.
+  - Root tag:
+    - create bridge `amxtbr0` (no ports, static 10.250.0.1/24) via the NM backend, apply, then confirm; it exists and NM shows connection `archmox-amxtbr0`
+    - apply a change and don't confirm; it reverts after the timeout (use 10 s)
+    - an isolated libvirt network `amxtest0` with its leases endpoint
+    - a DOCKER-USER rule present while `amxtbr0` exists, removed with it, with no other DOCKER-USER rule changed (diff `iptables -S DOCKER-USER` before/after)
+    - the firewall test table `archmox_test` loads and is removed; `nft list tables` is otherwise unchanged
+  - Read-only integration: `GET /nodes/{node}/network` lists `enp86s0` (physical), `default` and `sportradar` (libvirt, after adoption or as unmanaged discovered entries) without modifying anything.
+- **Root:** yes.
+- **Milestones:** M2 (Resolver + libvirt networks for adoption), M4 (bridges/bonds/VLANs, apply/revert, DNS integration with WP-core), M6 (firewall).
+
+### WP-ui: web UI (hard)
+
+- **Owned:** `web/` (except `web/embed.go`, which WP-core may touch).
+- **Inputs:** `api/openapi.yaml` (generate types with `openapi-typescript` into `web/src/api/schema.d.ts`), ARCHITECTURE §5.4 (console protocols), §7 (cluster UX), §8.3 (CSRF headers).
+- **Outputs:** a React 19 + TypeScript + Vite SPA built into `web/dist/`.
+  - Layout: resource tree (Server view; Tag view later), a global task bar fed by SSE, search.
+  - Datacenter summary, nodes with a **"Pending nodes"** panel (accept/reject, state badges, conflicts), invitations panel, cluster status.
+  - Node: summary graphs, services, journal, network (pending diff, apply with a countdown and auto-confirm), DNS/time, host shell.
+  - VM: create wizard, summary, hardware editor with pending markers, options, cloud-init, snapshots tree, console (noVNC), serial (xterm.js), "adopted" badge with the list of preserved unmodeled elements.
+  - CT: wizard, resources, network, console.
+  - Storage: content browser, upload, download from URL.
+  - Access: users, groups, roles, ACL, tokens (secret shown once).
+  - Firewall, backup jobs, adoption wizard (scan → plan → adopt).
+  - Login: if `GET /access/me` works (Tailscale), there is no login screen. Otherwise a PAM/local form. All unsafe requests send `X-Requested-With: archmox` and the CSRF token when present. Light/dark theme.
+  - A mock mode (`npm run dev:mock`) with MSW handlers generated from OpenAPI examples, so the UI progresses without a backend.
+- **Acceptance:**
+  - `npm ci && npm run build` produces `web/dist/index.html`. `npm run lint` and `npm run typecheck` are clean.
+  - Playwright smoke tests in mock mode: create-VM wizard submits the expected JSON; pending-node accept calls the right endpoint; the network apply countdown confirms.
+  - Against a dev daemon through the proxy socket: the VM console connects to a test VM.
+  - Bundle under 2 MB gzipped (noVNC and xterm lazy-loaded).
+- **Root:** no.
+- **Prereqs:** Node 26 and npm (present via mise).
+- **Milestones:** M3 (shell, tree, consoles, tasks), with feature views following the backend milestones.
+
+### WP-pkg: PKGBUILD, systemd units, install (normal)
+
+- **Owned:** `packaging/` (except the content of files marked as owned by another WP), `Makefile` targets `pkg`/`install-dev` (coordinate with WP-core).
+- **Inputs:** ARCHITECTURE §16, §17, §20.
+- **Outputs:**
+  - `PKGBUILD`: local source from the repo checkout, vendored Go modules, prebuilt web assets via `make web` in `prepare()`, PIE build, `backup=()`
+  - units, sysusers, tmpfiles, PAM file, pacman hooks, `archmox.install`
+  - `/usr/share/archmox/archmox.yaml.example` (from ARCHITECTURE §6.1)
+  - a `namcap`-clean package
+  - `docs/INSTALL.md` (build, install, first-run steps, serve enablement, uninstall)
+- **Acceptance:**
+  - `makepkg -f` in `packaging/` builds `archmox-*.pkg.tar.zst`; `namcap` reports no errors.
+  - Root: `pacman -U` installs it; `systemctl enable --now archmoxd archmox-proxy` brings both up; `archmox version` works as root; `systemd-analyze security archmox-proxy` exposure ≤ 2.0.
+  - `systemctl restart archmoxd` does not affect running guests (`ubuntu2204` uptime unchanged).
+  - `pacman -R archmox` leaves `/var/lib/archmox` and all guests in place.
+  - `archmox-serve` is enabled only after the user confirms. It then adds `https:8006` to `tailscale serve status` and leaves the other five ports unchanged; `systemctl stop archmox-serve` removes only 8006.
+- **Root:** yes (install, units).
+- **Milestones:** M1.
+
+### WP-ansible: collection, Docker runner, agent skill (normal)
+
+- **Owned:** `ansible/`, `skills/archmox-ansible/`.
+- **Inputs:** `api/openapi.yaml`, ARCHITECTURE §6 and §19, the user preference to run Ansible from a Docker container against the host (nothing installed on the host).
+- **Outputs:**
+  - collection `archmox.platform`:
+    - `galaxy.yml`
+    - role `archmox_node` (install from a local pkg file, template archmox.yaml, enable units, optional serve and ufw 8007, initial apply)
+    - modules `archmox_apply`, `archmox_vm`, `archmox_ct`, `archmox_storage`, `archmox_volume`, `archmox_network`, `archmox_user`, `archmox_acl`, `archmox_token`, `archmox_cluster_node`, `archmox_adopt`, `archmox_info`
+    - `module_utils/archmox.py` (unix socket or HTTPS + token; task waiting; problem+json errors)
+    - check mode and diff everywhere
+  - `ansible/docker/Dockerfile` (python + ansible-core, pinned), `ansible/run.sh`
+  - example playbooks (`site.yml`, `adopt.yml`, `vms.yml`)
+  - `skills/archmox-ansible/SKILL.md` kept in sync with the modules
+- **Acceptance:**
+  - `ansible-test sanity` in the container passes for the collection.
+  - Against a dev daemon: `archmox_storage`/`archmox_vm` create a test VM `amx-test-9050`; the second run has `changed=false`; check mode reports the change without applying it; `state: absent` removes it.
+  - `run.sh --check site.yml` against omarchyhq completes without changes to the host (check mode).
+  - The skill passes a review: an agent following only SKILL.md can write a correct playbook for "two VMs from a cloud image with cloud-init on the default network".
+- **Root:** become on the target, for real runs only.
+- **Milestones:** M1 (role + apply module), then modules follow their backend milestones.
+
+### WP-migrate: adoption of the live VM and networks (hard)
+
+- **Owned:** `internal/adopt/`, `internal/cli/adopt.go`, `docs/runbooks/ADOPTION.md`.
+- **Inputs:** ARCHITECTURE §15. OpenAPI tag `adopt`. `hypervisor.Driver` (ParseXML, SetMetadata, DomainXML), `storage.Manager` (Ensure, FindByPath), `network.Resolver` (RegisterLibvirt), `cluster.Service` (AllocVMID). Fixtures in `internal/adopt/testdata/`.
+- **Outputs:**
+  - scan/preflight with host checks
+  - backup writer (§15.2)
+  - an idempotent, resumable `adopt` task (networks → storage → VM → metadata → autostart policy)
+  - `release`, the backups listing
+  - CLI `archmox adopt scan|vm|network|release|backups`
+  - the runbook with exact commands and rollback
+- **Acceptance:**
+  - Unit: the plan for the ubuntu2204 fixture equals
+    - VMID 100, `virtio0: libvirt-images:ubuntu2204.qcow2`, `sata0` cdrom seed ISO
+    - `net0` on `default`, `memory.shared: true`, `vnc_listen 127.0.0.1:5900`
+    - issues listing virtiofs/watchdog/rng as preserved (info)
+  - Integration on a **throwaway clone** first: define `amx-test-9090` from a copy of the fixture XML with a fake small disk and an `amxtest0` network, start it, adopt it. The domain stays running with unchanged uptime, `dumpxml --inactive` diff vs backup = the metadata element only, and release restores the XML exactly.
+  - **Final run on the real objects** (only after the user approves the runbook): adopt `default`, `sportradar`, then `ubuntu2204`. Verify the same invariants plus: guest agent ping OK, guest IP unchanged, `docker ps` and `systemctl is-active docker ufw libvirt-docker-forward` unchanged, Tailscale serve status unchanged.
+- **Root:** yes for the final run (backup of root-only state, PAM-free root API). Clone tests work via the libvirt group.
+- **Depends on:** WP-vm (parse + metadata), WP-storage (Ensure/FindByPath), WP-net (RegisterLibvirt), WP-cluster (AllocVMID; a fake is OK until it is ready). Starts in wave 1 with fakes; the final run is in wave 2.
+- **Milestones:** M2.
+
+### WP-backup: backup and restore (hard; wave 2)
+
+- **Owned:** `internal/backup/`, `internal/cli/backup.go`.
+- **Inputs:** ARCHITECTURE §14 (scheduler), §13. OpenAPI tag `backup`. `hypervisor.Driver`, `container.Driver`, `storage.Manager`.
+- **Outputs:**
+  - `vzdump` tasks: VM via libvirt `virDomainBackupBegin` (push to a qcow2 per disk) plus config JSON packed into `vzdump-qemu-<vmid>-<ts>.tar.zst`; CT via a tar of the rootfs (snapshot mode when the storage supports snapshots, else suspend/stop)
+  - guest-agent fsfreeze, restore (new VMID, unique MACs, target storage), scheduled jobs (systemd calendar parsing, repeat-missed), retention/prune with dry-run, protected flag, notes
+  - notification target (sendmail/webhook)
+  - `Reconciler` for `backup_job`
+- **Acceptance:** back up a running `amx-test-9001` in snapshot mode while it stays running; restore it to 9002; it boots and the files match. A prune dry-run matches the expected keep set (table tests). A job runs on schedule in a test with a fake clock.
+- **Root:** yes.
+- **Open:** archive format (see §6, Q8).
+- **Milestones:** M7.
+
+## 3. Phase 0 baseline dependencies (WP-core adds them all at once)
+
+```
+gopkg.in/yaml.v3
+github.com/spf13/cobra
+github.com/digitalocean/go-libvirt
+github.com/hashicorp/raft
+github.com/hashicorp/raft-boltdb/v2
+go.etcd.io/bbolt
+github.com/godbus/dbus/v5
+github.com/coreos/go-systemd/v22
+github.com/msteinert/pam/v2          (cgo; build tag "pam")
+golang.org/x/crypto                  (argon2id)
+github.com/coder/websocket           (WebSocket server/client)
+github.com/kdomanski/iso9660         (cloud-init NoCloud ISO)
+```
+
+Prerequisite before phase 0: **Go is not installed on omarchyhq.** The user runs `sudo pacman -S go` (extra has 1.27.3). The skeleton was written without a compiler. Phase 0 begins with `go build ./... && go vet ./...` and fixing anything the architect missed.
+
+## 4. Schedule (waves)
+
+| Wave | Work packages (parallel) | Exit criteria |
+|---|---|---|
+| 0 | WP-core phase 0 (about 1 day; others may read code and write fakes) | build/vet/test green, cobra CLI, tasks, YAML config |
+| 1 | WP-core, WP-auth, WP-cluster, WP-vm, WP-storage, WP-net, WP-ct, WP-ui, WP-pkg, WP-ansible, WP-migrate (with fakes) | M1 + M2 demo: package installed, daemon up, UI on tailnet port 8006 via Tailscale login, test VM lifecycle, adoption plan for ubuntu2204 shown (dry run) |
+| 2 | WP-migrate (real adoption, after user approval), WP-backup, plus wave 1 continuing to M3 through M6 | ubuntu2204 managed in place; consoles; networking with revert; RBAC/firewall |
+| 3 | WP-ct (M8), WP-backup (M7) completion, hardening, docs | all CORE features M1 through M8 |
+
+Milestone → WP map: **M1** core, auth, cluster, pkg, ansible (role). **M2** vm, storage, net (libvirt part), migrate. **M3** ui, core (host, stats), vm (consoles). **M4** net. **M5** vm, storage, core. **M6** auth, net (firewall), ui. **M7** backup, core (updates). **M8** ct.
+
+## 5. Contract changes (append-only log)
+
+| Date | WP | Change | Agreed by |
+|---|---|---|---|
+| 2026-11-26 | architect | Initial contracts (internal/api, config, store, server, auth, consumer interfaces, openapi.yaml) | n/a |
+
+## 6. Open questions for the user
+
+1. **Tag omarchyhq with `tag:archmox`?** Discovery and the plug-and-play join need candidates to be tagged. Tagging this host changes its tailnet identity from user-owned to tagged, which affects ACLs and the device list. It is needed only once a second node is added. It also requires a `tagOwners` entry in the tailnet policy. Default plan: leave it untagged for now.
+2. **Tailnet policy edits:** who adds the grants for tcp:8006 (users → tag:archmox) and tcp:8007 (tag ↔ tag)? archmox only documents them (§9.2).
+3. **ufw:** confirm that ufw allows the Tailscale serve ports on `tailscale0` (the existing serve ports work, which suggests it does). OK to add `ufw allow in on tailscale0 to any port 8007 proto tcp` when a second node arrives?
+4. **VMID for ubuntu2204:** 100 is proposed.
+5. **Autostart hand-over:** keep libvirt autostart on for ubuntu2204 (default, safest), or hand start-on-boot to archmox (`handover_autostart`)?
+6. **Admin mapping:** `ionutz.jr@gmail.com` → Administrator on `/`. Any other tailnet users (the tailnet also has stefanzahariuc007@ and ianisasd@ devices)? Default: no autocreate.
+7. **LAN bridge:** create `vmbr0` on `enp86s0` via NetworkManager for LAN-bridged guests? It moves the host IP to the bridge. Default: no; guests use the libvirt NAT networks.
+8. **Backup archive format (M7):** own tar.zst with qcow2 disk images (simple, restorable with standard tools), or restic/borg repositories (dedup, encryption)? Proposed: own format first, restic target as ADV.
+9. **License** for archmox (MIT/Apache-2.0 vs AGPL)? It matters only if Proxmox code is ever reused (it isn't planned).
+10. **Root during development:** the temporary `/etc/sudoers.d/archmox-dev` drop-in should be removed when the build is done.
+11. **Packages to install** (needs root, not done by the architect): `go` (build), and for runtime `swtpm lxc lxcfs` (plus optional `lvm2 nfs-utils smartmontools`). The PKGBUILD pulls the runtime ones in. OK to let WP-pkg install them?
