@@ -83,3 +83,5 @@ The removal scriptlet stops `archmox-serve` (dropping only port 8006), `archmox-
 ## 7. Ansible
 
 `ansible/run.sh` (a Docker container; nothing is installed on the host) deploys the package and config to nodes: see `skills/archmox-ansible/SKILL.md` and `ansible/playbooks/`.
+
+Agents: `skills/archmox-deploy/SKILL.md` (installed under `/usr/share/archmox/skills`) walks through deploy, upgrade, adoption and adding nodes, with read-only `scripts/preflight.sh` and `scripts/verify.sh`.
