@@ -217,6 +217,16 @@ func TestApplyPermissions(t *testing.T) {
 	if c := call(`{"dry_run":true,"acl":[{"path":"/","type":"user","ugid":"op@local","roleid":"Administrator"}]}`); c != 403 {
 		t.Errorf("acl escalation plan: %d", c)
 	}
+	// Pool.Allocate on the pool is not enough to pull a guest into it.
+	if code, _ := e.apply(`{"acl":[{"path":"/pool","type":"user","ugid":"op@local","roleid":"PoolAdmin"}]}`, rootConn); code != 200 {
+		t.Fatal("grant PoolAdmin")
+	}
+	if c := call(`{"pools":[{"poolid":"mine"}]}`); c != 200 {
+		t.Errorf("empty pool with Pool.Allocate: %d", c)
+	}
+	if c := call(`{"pools":[{"poolid":"mine","vms":[100]}]}`); c != 403 {
+		t.Errorf("pool member without VM.Allocate: %d", c)
+	}
 }
 
 func TestConfigResourcesAppliedAtStart(t *testing.T) {

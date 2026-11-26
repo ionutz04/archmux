@@ -59,6 +59,30 @@ type keyedRec struct {
 	ops   keyedOps
 }
 
+// Perms: the default permission of the kind, plus for pools VM.Allocate /
+// Datastore.Allocate on every member listed (putting a guest into a pool
+// extends the pool's ACL to it).
+func (r *keyedRec) Perms(c api.ApplyChange, desired []json.RawMessage) []apply.PermReq {
+	path, privs := apply.DefaultPerm(c)
+	out := []apply.PermReq{{Path: path, Privs: privs}}
+	if r.kind != "pool" || c.Action == apply.ActionDelete {
+		return out
+	}
+	for _, raw := range desired {
+		var p api.Pool
+		if json.Unmarshal(raw, &p) != nil || p.PoolID != c.ID {
+			continue
+		}
+		for _, v := range p.VMs {
+			out = append(out, apply.PermReq{Path: "/vms/" + v.String(), Privs: []auth.Priv{auth.VMAllocate}})
+		}
+		for _, s := range p.Storage {
+			out = append(out, apply.PermReq{Path: "/storage/" + s, Privs: []auth.Priv{auth.DatastoreAllocate}})
+		}
+	}
+	return out
+}
+
 func (r *keyedRec) Kind() string { return r.kind }
 func (r *keyedRec) Order() int   { return r.order }
 
@@ -483,10 +507,10 @@ func aclID(e api.ACLEntry) string {
 	return fmt.Sprintf("%s %s:%s %s", NormalizePath(e.Path), e.Type, e.UGID, e.RoleID)
 }
 
-// Perm: an ACL entry needs Permissions.Modify on its own path.
-func (*aclRec) Perm(c api.ApplyChange) (string, []auth.Priv) {
+// Perms: an ACL entry needs Permissions.Modify on its own path.
+func (*aclRec) Perms(c api.ApplyChange, _ []json.RawMessage) []apply.PermReq {
 	path, _, _ := strings.Cut(c.ID, " ")
-	return path, []auth.Priv{auth.PermissionsModify}
+	return []apply.PermReq{{Path: path, Privs: []auth.Priv{auth.PermissionsModify}}}
 }
 
 func (r *aclRec) desired(desired []json.RawMessage) ([]api.ACLEntry, error) {

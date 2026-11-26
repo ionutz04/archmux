@@ -203,10 +203,18 @@ func (p *Plan) Execute(ctx context.Context, logf func(string, ...any)) error {
 	return nil
 }
 
-// PermReconciler may be implemented by a Reconciler to declare the ACL
-// path and privileges a change needs. Without it DefaultPerm is used.
+// PermReq is one permission an apply change needs.
+type PermReq struct {
+	Path  string
+	Privs []auth.Priv
+}
+
+// PermReconciler may be implemented by a Reconciler to declare the
+// permissions a change needs (all must pass). desired is the kind's full
+// desired list, for checks that depend on the object's content (pool
+// members, a NIC's network). Without it DefaultPerm is used.
 type PermReconciler interface {
-	Perm(c api.ApplyChange) (path string, privs []auth.Priv)
+	Perms(c api.ApplyChange, desired []json.RawMessage) []PermReq
 }
 
 // DefaultPerm returns the permission an apply change needs when its
@@ -244,11 +252,14 @@ func (p *Plan) CheckPerms(check func(path string, privs []auth.Priv) error) erro
 			continue
 		}
 		path, privs := DefaultPerm(c)
+		reqs := []PermReq{{Path: path, Privs: privs}}
 		if pr, ok := recOf[c.Kind].(PermReconciler); ok {
-			path, privs = pr.Perm(c)
+			reqs = pr.Perms(c, p.Request.Desired[c.Kind])
 		}
-		if err := check(path, privs); err != nil {
-			return api.Forbidden("%s %s %s: %v", c.Action, c.Kind, c.ID, api.AsError(err).Detail)
+		for _, rq := range reqs {
+			if err := check(rq.Path, rq.Privs); err != nil {
+				return api.Forbidden("%s %s %s: %v", c.Action, c.Kind, c.ID, api.AsError(err).Detail)
+			}
 		}
 	}
 	return nil
