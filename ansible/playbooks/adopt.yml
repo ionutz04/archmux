@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) archmox contributors
 #
-# Adopt existing libvirt objects in place (docs/runbooks/ADOPTION.md).
+# Adopt existing libvirt objects in place (docs/ADOPT-RUN.md).
 # Step 1 (plan, changes nothing, prints what would happen):
 #   ansible/run.sh -K --check playbooks/adopt.yml
 # Step 2 (for real, after reading the plan):

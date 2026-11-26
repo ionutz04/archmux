@@ -216,6 +216,26 @@ def test_adopt_plan_and_idempotence(run_module, daemon):
     assert not run_module(archmox_adopt, kind="vm", name="ubuntu2204", vmid=100)["changed"]
 
 
+def test_adopt_dry_run_first_and_release(run_module, daemon):
+    daemon.state.candidates.append(dict(kind="vm", name="amx-test-9090", managed=False, vmid=9091, issues=[]))
+    daemon.state.candidates.append(dict(kind="network", name="amxtest9", managed=False, issues=[]))
+    r = run_module(archmox_adopt, kind="vm", name="amx-test-9090")
+    assert r["changed"] and r["plan"]["vmid"] == 9091
+    # the plan is asked for first, then exactly the planned VMID is adopted
+    assert [x.get("dry_run", False) for x in daemon.state.adopt_requests] == [True, False]
+    assert daemon.state.adopt_requests[1]["vmid"] == 9091
+    wrong = run_module(archmox_adopt, expect_fail=True, kind="vm", name="amx-test-9090", vmid=9095)
+    assert "already adopted as VMID 9091" in wrong["msg"]
+    assert run_module(archmox_adopt, kind="network", name="amxtest9")["changed"]
+    chk = run_module(archmox_adopt, check=True, kind="vm", name="amx-test-9090", state="absent")
+    assert chk["changed"] and daemon.state.released == []           # check mode releases nothing
+    assert run_module(archmox_adopt, kind="vm", name="amx-test-9090", state="absent")["changed"]
+    assert daemon.state.released == [{"vmid": 9091}]                 # the network stays adopted
+    assert not run_module(archmox_adopt, kind="vm", name="amx-test-9090", state="absent")["changed"]
+    assert run_module(archmox_adopt, kind="network", name="amxtest9", state="absent")["changed"]
+    assert daemon.state.released[-1] == {"network": "amxtest9"}
+
+
 def test_adopt_blocker(run_module, daemon):
     daemon.state.candidates.append(dict(kind="vm", name="x", managed=False,
                                         issues=[dict(severity="blocker", message="transient domain")]))

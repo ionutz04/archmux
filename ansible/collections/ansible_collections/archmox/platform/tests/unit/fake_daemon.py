@@ -69,6 +69,8 @@ class State(object):
         self.members = [{"node": NODE, "id": "id-n1", "role": "voter", "leader": True, "online": True}]
         self.pending_nodes = []  # PendingNode dicts
         self.candidates = []     # adopt candidates
+        self.adopt_requests = []  # POST /adopt bodies
+        self.released = []       # POST /adopt/release bodies that matched
         self.next_vmid = 100
         self.net_pending = False
         self.task_status = "ok"  # set to "error" to make tasks fail
@@ -502,6 +504,7 @@ def _scan_adopt(st, m, q, b):
 
 @route("POST", "/nodes/[^/]+/adopt")
 def _adopt(st, m, q, b):
+    st.adopt_requests.append(b)
     for c in st.candidates:
         if c["kind"] == b["kind"] and c["name"] == b["name"]:
             if b.get("dry_run"):
@@ -515,8 +518,10 @@ def _adopt(st, m, q, b):
 @route("POST", "/nodes/[^/]+/adopt/release")
 def _release(st, m, q, b):
     for c in st.candidates:
-        if c.get("vmid") == b.get("vmid") or c["name"] == b.get("network"):
+        if (c["kind"] == "vm" and b.get("vmid") and c.get("vmid") == b["vmid"]) or \
+                (c["kind"] == "network" and c["name"] == b.get("network")):
             c["managed"] = False
+            st.released.append(b)
     return TASK
 
 

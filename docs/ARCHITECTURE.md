@@ -651,6 +651,7 @@ Under `/var/lib/archmox/backup/libvirt-xml/<UTC timestamp>/`:
 
 - Acceptance: the VM keeps running throughout (`virsh domstate` stays `running` and the uptime doesn't reset). `virsh dumpxml --inactive` differs from the backup **only** by the metadata element. The guest's network still works (agent ping, IP lease unchanged). Docker and ufw are untouched (diff of `nft list ruleset` before/after shows only libvirt's own changes, if any).
 - `POST /nodes/{node}/adopt/release {vmid}` removes the metadata, deletes the archmox config, base XML and index entry, and keeps the domain as it is. Full rollback is `virsh define` of the backup.
+- Release undoes exactly what the adoption recorded under `/adopt/<node>/vm/<vmid>`: the libvirt networks it registered and the storages it defined (only while unused), and libvirt autostart if it was handed over. Adopt followed by release leaves the inactive and live domain XML byte-identical (libvirt also drops a `<metadata>` wrapper it had to add). The integration tests in `internal/adopt` prove this on a throwaway clone of ubuntu2204. The commands for the real run are in `docs/ADOPT-RUN.md`.
 
 ## 16. Packaging and systemd (WP-pkg)
 

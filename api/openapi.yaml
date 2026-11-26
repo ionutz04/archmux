@@ -1832,11 +1832,11 @@ paths:
       tags: [adopt]
       operationId: adoptRelease
       summary: Forget an adopted guest/network; libvirt object stays untouched except metadata removal.
-      x-archmox-perm: { root: true }
+      x-archmox-perm: { root: true, note: "or Sys.Modify on /nodes/{node} + VM.Allocate on /vms" }
       x-archmox-owner: WP-migrate
       x-milestone: M2
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { vmid: { type: integer }, network: { type: string } } } } } }
-      responses: { "202": { $ref: "#/components/responses/Task" } }
+      responses: { "202": { $ref: "#/components/responses/Task" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
   /nodes/{node}/adopt/backups:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     get:
@@ -2727,6 +2727,13 @@ components:
         issues:
           type: array
           items: { type: object, properties: { severity: { type: string, enum: [info, warning, blocker] }, message: { type: string } } }
+        autostart: { type: boolean, description: "libvirt autostart flag (kept unless handover_autostart)" }
+        nets:
+          type: array
+          items: { type: object, properties: { slot: { type: string }, mac: { type: string }, source: { type: string, description: libvirt network or bridge }, network: { type: string, description: archmox network ID } } }
+        create_storages: { type: array, items: { type: string }, description: "storages the adoption creates (release removes them)" }
+        register_networks: { type: array, items: { type: string }, description: "libvirt networks the adoption registers (release unregisters them)" }
+        config: { $ref: "#/components/schemas/VMConfig", description: "dry run (vm): the config the domain is imported as" }
     AdoptRequest:
       type: object
       required: [kind, name]
