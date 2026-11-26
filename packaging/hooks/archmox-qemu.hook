@@ -5,6 +5,6 @@ Target = qemu-*
 Target = libvirt
 
 [Action]
-Description = archmox: checking running guests for a replaced QEMU (no restarts)
+Description = archmox: checking for VMs still running an old QEMU (warn only, no restarts)
 When = PostTransaction
-Exec = /bin/sh -c '/usr/bin/archmox node needs-restart --notify || true'
+Exec = /usr/lib/archmox/qemu-check

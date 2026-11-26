@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Publish / unpublish the archmox UI on the tailnet with `tailscale serve`.
+#
+#   archmox-serve up      tailscale serve --bg --https=<port> unix:<proxy.sock>
+#   archmox-serve down    tailscale serve --https=<port> off
+#   archmox-serve status  print whether <port> serves archmox
+#
+# Safety rules (docs/WORKPLAN.md 1.4, docs/ARCHITECTURE.md 9):
+#   - only ever touches ONE port: tailscale.serve.https_port (default 8006);
+#   - never runs `serve reset`, never uses funnel;
+#   - refuses to overwrite a port that serves something else;
+#   - `down` removes the port only when it points at the archmox proxy socket.
+#
+# Environment (for tests): TAILSCALE (binary), ARCHMOX_CONFIG, ARCHMOX_PROXY_SOCK.
+set -euo pipefail
+
+TS="${TAILSCALE:-/usr/bin/tailscale}"
+CONFIG="${ARCHMOX_CONFIG:-/etc/archmox/archmox.yaml}"
+SOCK="${ARCHMOX_PROXY_SOCK:-/run/archmox/proxy/proxy.sock}"
+
+die() { echo "archmox-serve: $*" >&2; exit 1; }
+
+# Read tailscale.serve.https_port from the config without a YAML parser:
+# find the "serve:" key under "tailscale:" and take its https_port line.
+port_from_config() {
+  [[ -r "$CONFIG" ]] || return 0
+  awk '
+    /^tailscale:/ {ts=1; sv=0; next}
+    /^[^[:space:]#]/ {ts=0; sv=0}
+    ts && /^[[:space:]]+serve:/ {sv=1; next}
+    ts && sv && /^[[:space:]]+https_port:/ {
+      v=$2; sub(/#.*/, "", v); gsub(/["'\'' ]/, "", v); print v; exit
+    }' "$CONFIG"
+}
+
+PORT="${ARCHMOX_SERVE_PORT:-$(port_from_config)}"
+PORT="${PORT:-8006}"
+[[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || die "invalid https_port '$PORT'"
+case "$PORT" in
+  443|8443|8444|8445|10000) die "port $PORT is reserved on this host; pick another tailscale.serve.https_port" ;;
+esac
+
+# Prints the handler target of our port ("" if the port is unused).
+current_target() {
+  "$TS" serve status --json 2>/dev/null | jq -r --arg p ":$PORT" '
+    (.Web // {}) | to_entries[] | select(.key | endswith($p))
+    | .value.Handlers // {} | to_entries[] | (.value.Proxy // .value.Path // .value.Text // "other")' | head -n1
+}
+
+case "${1:-}" in
+  up)
+    [[ -S "$SOCK" ]] || echo "archmox-serve: warning: $SOCK does not exist yet (is archmox-proxy running?)" >&2
+    cur="$(current_target || true)"
+    if [[ -n "$cur" ]]; then
+      if [[ "$cur" == *"$SOCK" ]]; then
+        echo "archmox-serve: port $PORT already serves archmox"
+        exit 0
+      fi
+      die "port $PORT is already served by '$cur'; refusing to touch it"
+    fi
+    exec "$TS" serve --bg --https="$PORT" "unix:$SOCK"
+    ;;
+  down)
+    cur="$(current_target || true)"
+    if [[ -z "$cur" ]]; then
+      echo "archmox-serve: port $PORT is not served; nothing to do"
+      exit 0
+    fi
+    if [[ "$cur" != *"$SOCK" ]]; then
+      die "port $PORT serves '$cur', not archmox; leaving it alone"
+    fi
+    exec "$TS" serve --https="$PORT" off
+    ;;
+  status)
+    cur="$(current_target || true)"
+    if [[ -n "$cur" ]]; then echo "port $PORT -> $cur"; else echo "port $PORT not served"; exit 3; fi
+    ;;
+  *)
+    echo "usage: archmox-serve up|down|status" >&2
+    exit 2
+    ;;
+esac
