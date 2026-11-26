@@ -52,12 +52,12 @@ function OptionsForm({ initial }: { initial: ClusterOptions }) {
           label="Next free VMID: lower bound"
           value={v.next_id?.lower ?? 100}
           min={100}
-          onChange={(x) => setV({ ...v, next_id: { ...v.next_id, lower: Number(x) } })}
+          onChange={(x) => setV({ ...v, next_id: { lower: Number(x), upper: v.next_id?.upper ?? 1000000 } })}
         />
         <NumberInput
           label="Next free VMID: upper bound"
           value={v.next_id?.upper ?? 1000000}
-          onChange={(x) => setV({ ...v, next_id: { ...v.next_id, upper: Number(x) } })}
+          onChange={(x) => setV({ ...v, next_id: { lower: v.next_id?.lower ?? 100, upper: Number(x) } })}
         />
       </SimpleGrid>
       <Group justify="flex-end" mt="sm">

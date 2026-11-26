@@ -1775,7 +1775,20 @@ paths:
     delete: { tags: [firewall], operationId: deleteFWIPSetEntry, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /nodes/{node}/firewall/ruleset:
     parameters: [ { $ref: "#/components/parameters/node" } ]
-    get: { tags: [firewall], operationId: getFWRuleset, summary: "The compiled nftables script for this node (read-only).", x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallRuleset" } } } } } }
+    get:
+      tags: [firewall]
+      operationId: getFWRuleset
+      summary: "The compiled nftables script for this node (read-only)."
+      description: |
+        422 `validation_failed` when the firewall configuration does not compile; `fields` names
+        the problem, e.g. `management_cidrs` (anti-lockout: a DROP/REJECT input policy on an
+        enabled node firewall needs `firewall.management_cidrs` in archmox.yaml).
+      x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }
+      x-archmox-owner: WP-net
+      x-milestone: M6
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallRuleset" } } } }
+        "422": { $ref: "#/components/responses/Error" }
   /nodes/{node}/firewall/options:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     get: { tags: [firewall], operationId: getNodeFWOptions, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FirewallOptions" } } } } } }

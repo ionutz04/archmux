@@ -5,6 +5,7 @@
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./test/utils";
+import { resetDB } from "./mocks/db";
 
 const VIEWS: Record<string, string[]> = {
   "/datacenter": ["summary", "cluster", "options", "storage", "backup", "apply", "tasks", "users", "groups", "roles", "acl", "tokens", "realms", "firewall"],
@@ -28,16 +29,31 @@ beforeEach(() => {
 });
 afterEach(() => spy.mockRestore());
 
-describe("all views render", () => {
-  for (const [base, tabs] of Object.entries(VIEWS)) {
-    for (const tab of tabs) {
-      it(`${base}/${tab}`, async () => {
-        renderApp(`${base}/${tab}`);
-        expect(await screen.findByTestId(`view-${tab}`)).toBeInTheDocument();
-        await new Promise((r) => setTimeout(r, 150));
-        expect(screen.queryByTestId("view-crashed")).not.toBeInTheDocument();
-        expect(errors.map((e) => e.map(String).join(" ").slice(0, 300))).toEqual([]);
-      });
+// A freshly installed node (mock "fresh" data set): no guests or volumes, and
+// the optional fields the real API leaves out are absent.
+const FRESH_VIEWS: Record<string, string[]> = {
+  "/datacenter": VIEWS["/datacenter"],
+  "/node/omarchyhq": VIEWS["/node/omarchyhq"],
+  "/node/omarchyhq/storage/local": VIEWS["/node/omarchyhq/storage/local"],
+  "/node/omarchyhq/network/default": ["summary"],
+};
+
+for (const [name, views] of [
+  ["all views render", VIEWS],
+  ["all views render on a fresh install", FRESH_VIEWS],
+] as const) {
+  describe(name, () => {
+    if (views === FRESH_VIEWS) beforeEach(() => resetDB("fresh"));
+    for (const [base, tabs] of Object.entries(views)) {
+      for (const tab of tabs) {
+        it(`${base}/${tab}`, async () => {
+          renderApp(`${base}/${tab}`);
+          expect(await screen.findByTestId(`view-${tab}`)).toBeInTheDocument();
+          await new Promise((r) => setTimeout(r, 150));
+          expect(screen.queryByTestId("view-crashed")).not.toBeInTheDocument();
+          expect(errors.map((e) => e.map(String).join(" ").slice(0, 300))).toEqual([]);
+        });
+      }
     }
-  }
-});
+  });
+}

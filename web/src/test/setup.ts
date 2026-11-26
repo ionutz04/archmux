@@ -70,7 +70,7 @@ window.HTMLElement.prototype.scrollTo = vi.fn() as never;
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 beforeEach(() => {
-  resetDB();
+  resetDB("rich");
   mockConfig.taskMs = 30;
   mockConfig.auth = "tailscale";
   localStorage.clear();

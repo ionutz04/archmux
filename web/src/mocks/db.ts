@@ -36,12 +36,28 @@ import type {
 export const NODE = "omarchyhq";
 const GiB = 1024 ** 3;
 
+/**
+ * Mock data sets:
+ * - "rich": a host in use (guests, volumes, firewall config, every optional
+ *   field filled in) that exercises every view;
+ * - "fresh": a node right after installation, shaped like the real daemon's
+ *   first start (storage SeedDefaults: only "local", no volumes; no guests;
+ *   options never saved, so no digests; fields the real API omits when unset
+ *   are absent).
+ */
+export type Scenario = "rich" | "fresh";
+
 export const mockConfig = {
   /** How long fake tasks run before finishing (tests set this low). */
   taskMs: 1200,
   /** Logged-in identity: "tailscale" (no login screen) or "none" (PAM form). */
   auth: "tailscale" as "tailscale" | "none" | "unmapped",
+  /** Data set used by seed()/resetDB(). */
+  scenario: "rich" as Scenario,
 };
+
+/** Content list of the storage the daemon seeds on first start (internal/storage DefaultContent). */
+export const DEFAULT_CONTENT: StorageConfig["content"] = ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"];
 
 export interface GuestState {
   status: "running" | "stopped" | "paused";
@@ -86,6 +102,10 @@ export interface DB {
   backupJobs: BackupJob[];
   adoptCandidates: AdoptCandidate[];
   services: { name: string; desc: string; active: string; sub: string; enabled: string }[];
+  /** archmox.yaml firewall.management_cidrs (anti-lockout; empty: the node ruleset does not compile). */
+  managementCidrs: string[];
+  /** Host details that the real API leaves out when unknown. */
+  host: { diskHealth: boolean; updatesAffect: boolean };
   seq: number;
 }
 
@@ -109,7 +129,8 @@ function iso(offsetSec = 0) {
   return new Date(Date.now() + offsetSec * 1000).toISOString();
 }
 
-export function seed(): DB {
+export function seed(scenario: Scenario = mockConfig.scenario): DB {
+  if (scenario === "fresh") return seedFresh();
   const now = Date.now();
   const vms = new Map<number, VMConfig>([
     [
@@ -204,7 +225,7 @@ export function seed(): DB {
       ],
     ]),
     storages: [
-      { storage: "local", type: "dir", path: "/var/lib/archmox", content: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"], nocow: true, digest: "s1" },
+      { storage: "local", type: "dir", path: "/var/lib/archmox/storage/local", content: DEFAULT_CONTENT, nocow: true, digest: "s1" },
       { storage: "libvirt-images", type: "dir", path: "/var/lib/libvirt/images", content: ["images", "iso"], nocow: false, managed_by: "adopt", digest: "s2" },
     ],
     volumes: new Map([
@@ -213,11 +234,11 @@ export function seed(): DB {
         [
           { volid: "local:iso/archlinux-2026.11.01-x86_64.iso", content: "iso", format: "iso", size: 1_300_000_000, ctime: iso(-86400 * 20) },
           { volid: "local:import/debian-12-genericcloud-amd64.qcow2", content: "import", format: "qcow2", size: 3 * GiB, used: 350_000_000, ctime: iso(-86400) },
-          { volid: "local:vztmpl/debian-13-default_amd64.tar.xz", content: "vztmpl", format: "txz", size: 130_000_000, ctime: iso(-86400 * 10) },
+          { volid: "local:vztmpl/debian-13-default_20261117_amd64.tar.xz", content: "vztmpl", format: "txz", size: 130_000_000, ctime: iso(-86400 * 10) },
           { volid: "local:9000/vm-9000-disk-0.qcow2", content: "images", format: "qcow2", size: 16 * GiB, used: 3 * GiB, vmid: 9000 },
           { volid: "local:9000/vm-9000-efidisk.qcow2", content: "images", format: "qcow2", size: 528 * 1024, vmid: 9000 },
           { volid: "local:subvol-9100-disk-0", content: "rootdir", format: "subvol", size: 8 * GiB, used: 600 * 1024 ** 2, vmid: 9100 },
-          { volid: "local:backup/vzdump-qemu-9000-2026_11_25-02_00_00.tar.zst", content: "backup", format: "tar.zst", size: 2.1 * GiB, vmid: 9000, ctime: iso(-86400), notes: "nightly" },
+          { volid: "local:backup/vzdump-qemu-9000-2026_11_25-02_00_00.tar.zst", content: "backup", format: "tar.zst", size: Math.round(2.1 * GiB), vmid: 9000, ctime: iso(-86400), notes: "nightly" },
           { volid: "local:snippets/user-data.yaml", content: "snippets", format: "yaml", size: 812 },
         ],
       ],
@@ -230,16 +251,17 @@ export function seed(): DB {
       ],
     ]),
     networks: [
-      { id: "enp86s0", node: NODE, type: "physical", method: "dhcp", cidr: "192.168.88.10/24", active: true, autostart: true },
-      { id: "wlo1", node: NODE, type: "physical", method: "dhcp", active: false, autostart: false },
+      { id: "enp86s0", node: NODE, type: "physical", method: "dhcp", cidr: "192.168.88.10/24", mtu: 1500, active: true, autostart: true },
+      { id: "wlo1", node: NODE, type: "physical", comments: "wireless (cannot be bridged)", mtu: 1500, active: false, autostart: false },
       {
         id: "default",
         node: NODE,
         type: "libvirt",
         active: true,
         autostart: true,
-        libvirt: { name: "default", bridge: "virbr0", forward: "nat", cidr: "192.168.122.1/24", dhcp_range: ["192.168.122.2", "192.168.122.254"], adopted: true },
+        libvirt: { name: "default", uuid: "cbd743d2-9bd7-4c44-92e9-666f121dd154", bridge: "virbr0", forward: "nat", cidr: "192.168.122.1/24", dhcp_range: ["192.168.122.2", "192.168.122.254"], adopted: true },
         managed_by: "adopt",
+        digest: "n6",
       },
       {
         id: "sportradar",
@@ -247,8 +269,9 @@ export function seed(): DB {
         type: "libvirt",
         active: true,
         autostart: true,
-        libvirt: { name: "sportradar", bridge: "virbr-sr", forward: "nat", cidr: "10.77.0.1/24", dhcp_range: ["10.77.0.10", "10.77.0.200"], adopted: true },
+        libvirt: { name: "sportradar", uuid: "da670a43-c1c3-4dca-a7a8-c1867d36b543", bridge: "virbr-sr", forward: "nat", cidr: "10.77.0.1/24", dhcp_range: ["10.77.0.10", "10.77.0.200"], adopted: true },
         managed_by: "adopt",
+        digest: "n8",
       },
     ],
     networkPending: null,
@@ -264,13 +287,14 @@ export function seed(): DB {
         endtime: iso(-86390),
         status: "ok",
         exitstatus: "OK",
+        progress: 1,
         log: ["backup written to /var/lib/archmox/backup/libvirt-xml/20261125T101500Z", "adopted network default", "adopted VM 100 (ubuntu2204)", "TASK OK"],
       },
     ],
     users: [
-      { userid: "root@pam", enable: true, comment: "Built-in superuser" },
-      { userid: "ionutz.jr@gmail.com@tailscale", enable: true, firstname: "Ionut", email: "ionutz.jr@gmail.com", managed_by: "config", groups: ["admins"] },
-      { userid: "ionutz@pam", enable: true, groups: [] },
+      { userid: "root@pam", enable: true, comment: "Built-in superuser", digest: "u1" },
+      { userid: "ionutz.jr@gmail.com@tailscale", enable: true, firstname: "Ionut", email: "ionutz.jr@gmail.com", managed_by: "config", groups: ["admins"], digest: "u2" },
+      { userid: "ionutz@pam", enable: true, groups: [], digest: "u3" },
     ],
     groups: [{ groupid: "admins", comment: "Administrators", members: ["ionutz.jr@gmail.com@tailscale"] }],
     roles: [...BUILTIN_ROLES, { roleid: "Backup", privs: ["VM.Backup", "Datastore.AllocateSpace"], builtin: false }],
@@ -342,6 +366,8 @@ export function seed(): DB {
         state: "running",
         managed: true,
         vmid: 100,
+        autostart: true,
+        nets: [{ slot: "net0", mac: "52:54:00:6b:3c:21", source: "default", network: "default" }],
         disks: [
           { target: "vda", path: "/var/lib/libvirt/images/ubuntu2204.qcow2", slot: "virtio0", volid: "libvirt-images:ubuntu2204.qcow2", storage: "libvirt-images" },
           { target: "sda", path: "/var/lib/libvirt/images/ubuntu2204-seed.iso", slot: "sata0", volid: "libvirt-images:ubuntu2204-seed.iso", storage: "libvirt-images" },
@@ -354,6 +380,8 @@ export function seed(): DB {
         uuid: "0d4b7a7e-1111-4222-8333-944455556666",
         state: "shut off",
         managed: false,
+        autostart: false,
+        nets: [{ slot: "net0", mac: "52:54:00:0d:4b:7a", source: "default", network: "default" }],
         disks: [{ target: "sda", path: "/var/lib/libvirt/images/win11.qcow2", slot: "sata0", volid: "libvirt-images:win11.qcow2", storage: "libvirt-images" }],
         issues: [
           { severity: "warning", message: "TPM state lives in libvirt's default swtpm directory" },
@@ -375,13 +403,93 @@ export function seed(): DB {
       { name: "docker", desc: "Docker Application Container Engine", active: "active", sub: "running", enabled: "enabled" },
       { name: "ufw", desc: "CLI Netfilter Manager", active: "active", sub: "exited", enabled: "enabled" },
     ],
+    managementCidrs: ["100.64.0.0/10", "192.168.88.0/24"],
+    host: { diskHealth: true, updatesAffect: true },
     seq: 2,
+  };
+}
+
+/** A node right after `pacman -S archmox` and the first daemon start (see Scenario). */
+function seedFresh(): DB {
+  const user = "ionutz.jr@gmail.com@tailscale";
+  return {
+    me: null,
+    csrf: "mock-csrf-token",
+    vms: new Map(),
+    vmPending: new Map(),
+    cts: new Map(),
+    ctPending: new Map(),
+    state: new Map(),
+    snapshots: new Map(),
+    // internal/storage SeedDefaults: one dir storage, nothing in it.
+    storages: [{ storage: "local", type: "dir", path: "/var/lib/archmox/storage/local", content: DEFAULT_CONTENT, digest: "1" }],
+    volumes: new Map([["local", []]]),
+    networks: [
+      { id: "enp86s0", node: NODE, type: "physical", autostart: true, cidr: "192.168.88.55/24", mtu: 1500, active: true },
+      { id: "wlo1", node: NODE, type: "physical", autostart: true, comments: "wireless (cannot be bridged)", mtu: 1500, active: false },
+      {
+        id: "default",
+        node: NODE,
+        type: "libvirt",
+        autostart: true,
+        libvirt: { name: "default", uuid: "cbd743d2-9bd7-4c44-92e9-666f121dd154", bridge: "virbr0", forward: "nat", cidr: "192.168.122.1/24", dhcp_range: ["192.168.122.2", "192.168.122.254"] },
+        active: true,
+        digest: "6",
+      },
+    ],
+    networkPending: null,
+    networkApply: null,
+    tasks: [],
+    users: [{ userid: user, enable: true, comment: "from auth.tailscale.users", managed_by: "tailscale", digest: "2" }],
+    groups: [],
+    roles: [...BUILTIN_ROLES],
+    acl: [{ path: "/", type: "user", ugid: user, roleid: "Administrator", propagate: true, managed_by: "tailscale" }],
+    tokens: new Map(),
+    members: [
+      {
+        node: NODE,
+        id: "c22022af-2a2a-4b6e-a506-52b4aec2ff7e",
+        tailscale_ip: "100.123.22.5",
+        tailscale_dns: "omarchyhq.tailf118d9.ts.net",
+        role: "voter",
+        leader: true,
+        online: true,
+        version: "0.1.0",
+        fingerprint: "sha256:a1f258e9a474e3e92ac224f95fabfe61009a4240ae21057314ae9891e2015fc3",
+        joined_at: iso(-600),
+      },
+    ],
+    pending: [],
+    invitations: [],
+    // Never saved: GET /cluster/options is {} (no digest until the first PUT).
+    options: {},
+    notifications: { type: "none" },
+    dns: { dns1: "192.168.88.1", backend: "networkmanager" },
+    timezone: "Europe/Bucharest",
+    // No firewall document yet: defaults, no digest.
+    fw: new Map([["cluster", { options: { enable: false, policy_in: "DROP", policy_out: "ACCEPT" }, rules: [] }]]),
+    fwGroups: [],
+    fwIPSets: [],
+    pools: [],
+    backupJobs: [],
+    adoptCandidates: [],
+    services: [
+      { name: "archmoxd", desc: "archmox daemon", active: "active", sub: "running", enabled: "enabled" },
+      { name: "archmox-proxy", desc: "archmox proxy", active: "active", sub: "running", enabled: "enabled" },
+      { name: "libvirtd", desc: "libvirt legacy monolithic daemon", active: "active", sub: "running", enabled: "enabled" },
+      { name: "tailscaled", desc: "Tailscale node agent", active: "active", sub: "running", enabled: "enabled" },
+    ],
+    managementCidrs: [],
+    host: { diskHealth: false, updatesAffect: false },
+    seq: 0,
   };
 }
 
 export let db: DB = seed();
 
-export function resetDB() {
+/** Re-seeds the mock (optionally switching the scenario for later resets too). */
+export function resetDB(scenario?: Scenario) {
+  if (scenario) mockConfig.scenario = scenario;
   db = seed();
   listeners.clear();
 }

@@ -204,6 +204,11 @@ function NodeSummary({ node }: { node: string }) {
   const st = $api.useQuery("get", "/nodes/{node}/status", { params: { path: { node } } }, { refetchInterval: 10_000 });
   const pre = $api.useQuery("get", "/nodes/{node}/prereqs", { params: { path: { node } } }, { staleTime: 300_000 });
   const n = st.data;
+  // The local node's status has no tailscale_ip/dns; the cluster member list does.
+  const members = $api.useQuery("get", "/cluster/nodes", {}, { staleTime: 60_000, enabled: !!n && !n.tailscale_ip });
+  const member = members.data?.find((m) => m.node === node);
+  const tsIP = n?.tailscale_ip ?? member?.tailscale_ip;
+  const tsDNS = n?.tailscale_dns ?? member?.tailscale_dns;
   return (
     <Stack gap="xs">
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xs">
@@ -220,8 +225,8 @@ function NodeSummary({ node }: { node: string }) {
                     ["archmox", n?.version],
                     ["libvirt / QEMU", `${n?.libvirt_version ?? "-"} / ${n?.qemu_version ?? "-"}`],
                     ["LXC", n?.lxc_version],
-                    ["Tailscale", `${n?.tailscale_ip ?? "-"}${n?.tailscale_dns ? ` (${n.tailscale_dns})` : ""}`],
-                    ["Node ID", <Text size="xs" ff="monospace">{n?.id}</Text>],
+                    ["Tailscale", `${tsIP ?? "-"}${tsDNS ? ` (${tsDNS})` : ""}`],
+                    ["Node ID", <Text size="xs" ff="monospace">{n?.id || member?.id || "-"}</Text>],
                   ]}
                 />
               </Stack>
@@ -585,7 +590,7 @@ function Disks({ node }: { node: string }) {
                   <Table.Td>{formatBytes(d.size)}</Table.Td>
                   <Table.Td>{d.model}</Table.Td>
                   <Table.Td>{d.serial}</Table.Td>
-                  <Table.Td>{d.health}</Table.Td>
+                  <Table.Td>{d.health || "-"}</Table.Td>
                   <Table.Td>{d.wearout !== undefined ? `${d.wearout}%` : "-"}</Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
