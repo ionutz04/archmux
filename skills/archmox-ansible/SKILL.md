@@ -1,6 +1,6 @@
 ---
 name: archmox-ansible
-description: Write, run and debug Ansible playbooks for archmox, the Proxmox-like virtualization platform for Arch Linux (libvirt/QEMU VMs, LXC containers, Tailscale-only web UI, Raft cluster). Use when asked to install or add an archmox node or cluster member, create or change archmox VMs (cloud-init, cloud images, ISO), containers, storages, networks or bridges, users, groups, ACLs or API tokens, adopt existing libvirt VMs or networks, publish the UI with tailscale serve on 8006, accept discovered nodes, or run the archmox.platform collection (archmox_apply, archmox_vm, archmox_ct, archmox_storage, archmox_volume, archmox_network, archmox_user, archmox_acl, archmox_token, archmox_cluster_node, archmox_adopt, archmox_info, role archmox_node) from the ansible/run.sh Docker runner. Also use for archmox.yaml resources, declarative apply, inventory layout and the pitfalls (Tailscale tag, serve port, Docker coexistence, btrfs nodatacow, ufw SSH rate limit).
+description: Write, run and debug Ansible playbooks for archmox, the Proxmox-like virtualization platform for Arch Linux (libvirt/QEMU VMs, LXC containers, Tailscale-only web UI, Raft cluster). Use when asked to install or add an archmox node or cluster member, create or change archmox VMs (cloud-init, cloud images, ISO), containers, storages, networks or bridges, users, groups, ACLs or API tokens, adopt existing libvirt VMs or networks, publish the UI with tailscale serve on 8006, accept discovered nodes, or run the archmox.platform collection (archmox_apply, archmox_vm, archmox_ct, archmox_storage, archmox_volume, archmox_network, archmox_user, archmox_acl, archmox_token, archmox_cluster_node, archmox_adopt, archmox_backup_job, archmox_info, role archmox_node) from the ansible/run.sh Docker runner. Also use for archmox.yaml resources, declarative apply, inventory layout and the pitfalls (Tailscale tag, serve port, Docker coexistence, btrfs nodatacow, ufw SSH rate limit).
 license: AGPL-3.0-or-later
 compatibility: Needs the archmox repo (ansible/ directory with the archmox.platform collection) and Docker on the workstation. Ansible itself runs in a container (ansible-core 2.20); nothing is installed on the host. Target nodes run Arch Linux with the archmox package.
 metadata:
@@ -130,6 +130,7 @@ All accept the connection options `api_socket` (default `/run/archmox/archmoxd.s
 | `archmox_token` | API token (secret returned once) | `userid`, `tokenid`, `rotate`, `state` |
 | `archmox_cluster_node` | accept/reject/remove nodes | `name`/`id`, `state`, `wait_for_pending`, `role` |
 | `archmox_adopt` | adopt libvirt VM/network in place | `kind`, `name`, `vmid`, `state` (check mode = plan) |
+| `archmox_backup_job` | scheduled backup job | `id`, `schedule`, `storage`, `vmids`/`all`, `mode`, `retention`, `run_now`, `state` |
 | `archmox_info` | read-only facts | `gather: [version, nodes, members, cluster, pending, vms, cts, storages, networks, users, groups, roles, acl, tasks]` |
 
 Behaviors to remember:
