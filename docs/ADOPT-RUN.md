@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Adoption run on omarchyhq (pending approval)
+# Adoption run on omarchyhq
 
 These are the exact commands for adopting the real libvirt objects on
 omarchyhq: the networks `default` and `sportradar`, then the domain
-`ubuntu2204` as VMID **100** (DECISIONS.md #2). **Nothing here has been run
-yet.** WORKPLAN §1.4 forbids touching these objects until the user approves
-this runbook. Run the steps in order and stop at the first surprise.
+`ubuntu2204` as VMID **100** (DECISIONS.md #2). **Run on 2026-11-26** with
+the user's approval; see the run log at the end. WORKPLAN §1.4 allows
+touching these objects only through this runbook. Run the steps in order and stop at the first surprise.
 
 Prerequisites: archmoxd and archmox-proxy run as in `docs/FIRST-RUN.md`
 (steps 1 to 4), built from a commit that contains WP-migrate.
@@ -256,3 +256,44 @@ libvirt doesn't depend on that state.
 - Don't enable `archmox-guests` yet. libvirt autostart stays in charge of
   start-on-boot (DECISIONS.md #3).
 - Keep `$PRE` and `$BK` until the adoption has been in use for a while.
+
+## Run log (2026-11-26, user-approved)
+
+Build 2b9c873 (installed per `docs/FIRST-RUN.md`). Steps 1 to 5 passed;
+no rollback was needed.
+
+- **Pre-flight:** `/root/adopt-preflight-20261126T202337Z` (everything in §1, plus `enp86s0`, routes,
+  `ip rule`, Docker networks and NetworkManager connections). Readable copy:
+  `/home/ionutz/archmox-adopt-20261126T202337Z/`. QEMU PID 1911 (started 13:58:11), domain ID 1, guest IP
+  192.168.122.179.
+- **Scan:** as expected, 0 blockers and 0 warnings on every object; the
+  `libvirt-guests` and `btrfs-nocow` host warnings as expected.
+- **Dry runs:** the VM plan matched §3 line for line;
+  `memory.shared` true, `vnc_listen` `127.0.0.1:5900`, `libvirt.adopted` true.
+- **Adopt:** `default`, `sportradar`, then `ubuntu2204 --vmid 100`, each
+  `TASK OK`, the VM log identical to §4. Backups:
+  `/var/lib/archmox/backup/libvirt-xml/20261126T202354Z` (default),
+  `...T202354Z.1` (sportradar), `...T202359Z` (VM; `sha256sum -c` OK).
+- **Verify:** domain ID 1 and QEMU PID 1911 (same start time) before and
+  after. Both `dumpxml` diffs show only the added `<archmox:guest>` element
+  (vmid, node, cluster, onboot, ostype, adopted); the `strip | cmp` checks
+  print `inactive-OK` and `live-OK`. Network XML (inactive and live), net-list,
+  autostart (enable), guest-ping, `domifaddr`, DHCP leases, Docker (containers
+  and networks), units, Tailscale serve, nft (counters aside), ufw, routes,
+  `ip rule` and NM connections are unchanged; `enp86s0` differs only in the
+  address lifetime countdown.
+- **archmox:** `vm list` and `/cluster/resources` show VMID 100 running;
+  config has disks on `libvirt-images` and `net0` on `default`, lock unset,
+  pending empty; both networks are `managed_by: adopt`; rrddata fills and
+  survives a daemon restart. Through `https://omarchyhq.<tailnet>.ts.net:8006`
+  as the Tailscale user, the vncproxy ticket and WebSocket return
+  `RFB 003.008`, and the serial termproxy WebSocket returns
+  `ubuntu2204 login:`. The VM's hardware config wasn't changed and the VM
+  wasn't stopped.
+- **Fix during the run:** networks were listed in `/cluster/resources` with
+  status `unknown`; the network module now provides live `active`/`inactive`
+  rows (5b9a5c4). Rebuilt and reinstalled with `makepkg -f` and `pacman -U`:
+  archmoxd and archmox-proxy restarted, archmox-serve did not, and the checks
+  above passed again (same PID 1911).
+- **Not done (as planned):** `archmox-guests` stays disabled and libvirt
+  autostart stays on (DECISIONS.md #3).
