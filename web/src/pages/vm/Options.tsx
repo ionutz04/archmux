@@ -8,7 +8,7 @@ import { $api } from "../../api/client";
 import type { CloudInitConfig, VMConfig } from "../../api/types";
 import { Panel, QueryState } from "../../components/common";
 import { useActionCallbacks } from "../../lib/query";
-import { useVolumeOptions } from "../../lib/options";
+import { useVolumes } from "../../lib/options";
 import { useConfigUpdate } from "./Hardware";
 
 export const OSTYPES = [
@@ -92,7 +92,18 @@ export function CloudInit({ node, vmid, cfg }: { node: string; vmid: number; cfg
   const [ci, setCi] = useState<CloudInitConfig>(cfg.cloudinit ?? {});
   const put = useConfigUpdate(node, vmid);
   const regen = $api.useMutation("put", "/nodes/{node}/qemu/{vmid}/cloudinit", useActionCallbacks({}));
-  const snippets = useVolumeOptions("snippets", node);
+  const snippetVols = useVolumes("snippets", node);
+  const snippets = snippetVols.options;
+  // Empty state shared by the three snippet pickers.
+  const snipProps = {
+    nothingFoundMessage: snippets.length ? "No snippet matches" : "No snippets on this node",
+    description:
+      snippetVols.loaded && snippets.length === 0
+        ? snippetVols.storages.length
+          ? `No snippets yet: upload one under storage ${snippetVols.storages.map((x) => x.value).join(", ")} → Snippets`
+          : "No storage on this node holds snippets (enable the Snippets content type on a storage)"
+        : undefined,
+  };
   const nets = Object.keys(cfg.nets ?? {});
   const p = { params: { path: { node, vmid } } };
   return (
@@ -139,9 +150,9 @@ export function CloudInit({ node, vmid, cfg }: { node: string; vmid: number; cfg
               );
             })}
             <SimpleGrid cols={3}>
-              <Select label="Custom user-data (snippet)" clearable data={snippets} value={ci.user_data ?? null} onChange={(x) => setCi({ ...ci, user_data: x ?? undefined })} />
-              <Select label="Custom network-data" clearable data={snippets} value={ci.network_data ?? null} onChange={(x) => setCi({ ...ci, network_data: x ?? undefined })} />
-              <Select label="Custom meta-data" clearable data={snippets} value={ci.meta_data ?? null} onChange={(x) => setCi({ ...ci, meta_data: x ?? undefined })} />
+              <Select label="Custom user-data (snippet)" clearable data={snippets} {...snipProps} value={ci.user_data ?? null} onChange={(x) => setCi({ ...ci, user_data: x ?? undefined })} />
+              <Select label="Custom network-data" clearable data={snippets} {...snipProps} value={ci.network_data ?? null} onChange={(x) => setCi({ ...ci, network_data: x ?? undefined })} />
+              <Select label="Custom meta-data" clearable data={snippets} {...snipProps} value={ci.meta_data ?? null} onChange={(x) => setCi({ ...ci, meta_data: x ?? undefined })} />
             </SimpleGrid>
             <Switch label="Upgrade packages on first boot" checked={!!ci.upgrade} onChange={(e) => setCi({ ...ci, upgrade: e.currentTarget.checked })} />
             <Group justify="flex-end">

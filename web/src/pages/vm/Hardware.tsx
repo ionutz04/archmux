@@ -529,7 +529,17 @@ function CDROMForm({ node, cfg, slot, busy, onSave }: { node: string; cfg: VMCon
           value={mode}
           onChange={(x) => setMode(x ?? "none")}
         />
-        {mode === "iso" && <Select label="ISO image" data={isos} value={iso} onChange={setIso} searchable required />}
+        {mode === "iso" && (
+          <Select
+            label="ISO image"
+            data={isos}
+            value={iso}
+            onChange={setIso}
+            searchable
+            required
+            nothingFoundMessage={isos.length ? "No ISO image matches" : "No ISO images on this node yet (storage → ISO images → Upload / From URL…)"}
+          />
+        )}
         <Text size="xs" c="dimmed">
           Changing the media of a running VM is applied live.
         </Text>
