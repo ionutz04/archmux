@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, Group, Modal, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { IconPlayerPlay, IconPlus } from "@tabler/icons-react";
 import { $api } from "../../api/client";
@@ -91,6 +91,10 @@ export default function BackupJobs() {
 
 function JobDialog({ job, onClose }: { job?: BackupJob; onClose: () => void }) {
   const [v, setV] = useState<BackupJob>(job ?? { id: "", schedule: "*-*-* 02:00", storage: "", enabled: true, all: true, mode: "snapshot", compress: "zstd", retention: { keep_daily: 7 } });
+  const fresh = $api.useQuery("get", "/cluster/backup/{id}", { params: { path: { id: job?.id ?? "" } } }, { enabled: !!job });
+  useEffect(() => {
+    if (fresh.data?.id) setV(fresh.data);
+  }, [fresh.data]);
   const storages = useStorageOptions("backup");
   const guests = useGuestOptions();
   const cb = useActionCallbacks({ invalidate: ["/cluster/backup"], success: "Backup job saved", onDone: onClose });

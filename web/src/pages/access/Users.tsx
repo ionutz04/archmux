@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, Group, Modal, MultiSelect, PasswordInput, SimpleGrid, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { IconPlus } from "@tabler/icons-react";
 import { $api } from "../../api/client";
@@ -96,6 +96,11 @@ export default function Users() {
 
 function UserDialog({ user, onClose }: { user?: User; onClose: () => void }) {
   const [v, setV] = useState<User>(user ?? { userid: "", enable: true, groups: [] });
+  // Start from the stored copy (and its digest) rather than the list row.
+  const fresh = $api.useQuery("get", "/access/users/{userid}", { params: { path: { userid: user?.userid ?? "" } } }, { enabled: !!user });
+  useEffect(() => {
+    if (fresh.data?.userid) setV(fresh.data);
+  }, [fresh.data]);
   const groups = $api.useQuery("get", "/access/groups");
   const cb = useActionCallbacks({ invalidate: ["/access/users", "/access/groups"], success: "User saved", onDone: onClose });
   const create = $api.useMutation("post", "/access/users", cb);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, Group, Modal, MultiSelect, Stack, Table, Text, TextInput } from "@mantine/core";
 import { IconPlus } from "@tabler/icons-react";
 import { $api } from "../../api/client";
@@ -68,6 +68,10 @@ export default function Roles() {
 function RoleDialog({ role, privs, onClose }: { role?: Role; privs: string[]; onClose: () => void }) {
   const [id, setId] = useState(role?.roleid ?? "");
   const [sel, setSel] = useState<string[]>(role?.privs ?? []);
+  const fresh = $api.useQuery("get", "/access/roles/{roleid}", { params: { path: { roleid: role?.roleid ?? "" } } }, { enabled: !!role });
+  useEffect(() => {
+    if (fresh.data?.privs) setSel(fresh.data.privs);
+  }, [fresh.data]);
   const cb = useActionCallbacks({ invalidate: ["/access/roles"], success: "Role saved", onDone: onClose });
   const create = $api.useMutation("post", "/access/roles", cb);
   const update = $api.useMutation("put", "/access/roles/{roleid}", cb);

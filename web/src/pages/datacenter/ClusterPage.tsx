@@ -45,6 +45,7 @@ export default function ClusterPage() {
   const [showRejected, setShowRejected] = useState(false);
   const pending = $api.useQuery("get", "/cluster/pending", { params: { query: { all: showRejected } } }, { refetchInterval: 10_000 });
   const invitations = $api.useQuery("get", "/cluster/invitations", {}, { refetchInterval: 15_000 });
+  const members = $api.useQuery("get", "/cluster/nodes", {}, { refetchInterval: 15_000 });
   const tasks = $api.useQuery("get", "/cluster/tasks", {}, { refetchInterval: 10_000 });
   const inv = ["/cluster/pending", "/cluster/status", "/cluster/nodes", "/cluster/invitations"];
   const accept = $api.useMutation("post", "/cluster/pending/{id}/accept", useActionCallbacks({ invalidate: inv }));
@@ -257,8 +258,8 @@ export default function ClusterPage() {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {(s?.nodes ?? []).length === 0 && <EmptyRow cols={8} />}
-            {(s?.nodes ?? []).map((m) => (
+            {(members.data ?? s?.nodes ?? []).length === 0 && <EmptyRow cols={8} />}
+            {(members.data ?? s?.nodes ?? []).map((m) => (
               <Table.Tr key={m.id}>
                 <Table.Td>
                   <Group gap={4}>

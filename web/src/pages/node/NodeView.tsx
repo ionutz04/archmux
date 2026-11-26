@@ -36,7 +36,8 @@ import {
   IconTransfer,
   IconWorldWww,
 } from "@tabler/icons-react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
+import { guestPath } from "../../lib/routes";
 import { $api } from "../../api/client";
 import type { Check } from "../../api/types";
 import { ConfirmButton, EmptyRow, InfoTable, Panel, QueryState, UsageBar } from "../../components/common";
@@ -230,8 +231,54 @@ function NodeSummary({ node }: { node: string }) {
           </Text>
         </Panel>
       </SimpleGrid>
+      <NodeGuests node={node} />
       <NodeRRD node={node} />
     </Stack>
+  );
+}
+
+function NodeGuests({ node }: { node: string }) {
+  const vms = $api.useQuery("get", "/nodes/{node}/qemu", { params: { path: { node } } }, { refetchInterval: 15_000 });
+  const cts = $api.useQuery("get", "/nodes/{node}/lxc", { params: { path: { node } } }, { refetchInterval: 15_000 });
+  const nav = useNavigate();
+  const rows = [
+    ...(vms.data ?? []).map((g) => ({ ...g, type: "qemu" as const })),
+    ...(cts.data ?? []).map((g) => ({ ...g, type: "lxc" as const })),
+  ].sort((a, b) => (a.vmid ?? 0) - (b.vmid ?? 0));
+  return (
+    <Panel title="Guests">
+      <Table fz="sm" highlightOnHover>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>ID</Table.Th>
+            <Table.Th>Name</Table.Th>
+            <Table.Th>Type</Table.Th>
+            <Table.Th>Status</Table.Th>
+            <Table.Th>CPU</Table.Th>
+            <Table.Th>Memory</Table.Th>
+            <Table.Th>Uptime</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.length === 0 && <EmptyRow cols={7} text="No guests on this node." />}
+          {rows.map((g) => (
+            <Table.Tr key={`${g.type}/${g.vmid}`} style={{ cursor: "pointer" }} onClick={() => nav(guestPath(g.type, node, g.vmid ?? 0))}>
+              <Table.Td>{g.vmid}</Table.Td>
+              <Table.Td>{g.name}</Table.Td>
+              <Table.Td>{g.type === "qemu" ? "VM" : "CT"}</Table.Td>
+              <Table.Td>
+                <StatusBadge status={g.status} />
+              </Table.Td>
+              <Table.Td>{formatPercent(g.cpu)}</Table.Td>
+              <Table.Td>
+                {formatBytes(g.mem)} / {formatBytes(g.maxmem)}
+              </Table.Td>
+              <Table.Td>{formatUptime(g.uptime)}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Panel>
   );
 }
 

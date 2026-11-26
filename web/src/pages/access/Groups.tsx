@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Group, Modal, Stack, Table, TextInput } from "@mantine/core";
 import { IconPlus } from "@tabler/icons-react";
 import { $api } from "../../api/client";
@@ -63,6 +63,10 @@ export default function Groups() {
 function GroupDialog({ group, onClose }: { group?: GroupT; onClose: () => void }) {
   const [id, setId] = useState(group?.groupid ?? "");
   const [comment, setComment] = useState(group?.comment ?? "");
+  const fresh = $api.useQuery("get", "/access/groups/{groupid}", { params: { path: { groupid: group?.groupid ?? "" } } }, { enabled: !!group });
+  useEffect(() => {
+    if (fresh.data?.groupid) setComment(fresh.data.comment ?? "");
+  }, [fresh.data]);
   const cb = useActionCallbacks({ invalidate: ["/access/groups"], success: "Group saved", onDone: onClose });
   const create = $api.useMutation("post", "/access/groups", cb);
   const update = $api.useMutation("put", "/access/groups/{groupid}", cb);
