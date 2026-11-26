@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 //go:build tools
 
 // This file pins the phase 0 baseline dependencies (docs/WORKPLAN.md §3) in

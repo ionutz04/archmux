@@ -1,0 +1,47 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Users, groups, ACLs and an API token.
+- name: Access control
+  hosts: archmox_primary
+  become: true
+  tasks:
+    - name: Group of operators
+      archmox.platform.archmox_apply:
+        resources:
+          groups: [{groupid: operators, comment: VM operators}]
+
+    - name: Users
+      archmox.platform.archmox_user:
+        userid: "{{ item }}"
+        enable: true
+        groups: [operators]
+      loop: [alice@pam, bob@example.com@tailscale]
+
+    - name: Operators may use every VM and container
+      archmox.platform.archmox_acl:
+        path: /vms
+        type: group
+        ugid: operators
+        roleid: VMUser
+
+    - name: Operators may allocate disks on local
+      archmox.platform.archmox_acl:
+        path: /storage/local
+        type: group
+        ugid: operators
+        roleid: DatastoreUser
+
+    - name: Token for automation
+      archmox.platform.archmox_token:
+        userid: alice@pam
+        tokenid: automation
+        comment: created by Ansible
+      register: tok
+      no_log: true
+
+    - name: Remind where the secret is (only on the run that creates it)
+      ansible.builtin.debug:
+        msg: "token {{ tok.secret.full_tokenid }} was created; store its value now"
+      when: tok.secret is defined

@@ -1,0 +1,48 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Two VMs from an Ubuntu cloud image with cloud-init on the default NAT
+# network. Idempotent: a second run changes nothing.
+#   ansible/run.sh -K --check --diff playbooks/vms.yml
+- name: Cloud-init VMs
+  hosts: archmox_primary
+  become: true
+  vars:
+    image_file: noble.img
+    ssh_public_key: "{{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
+    vms:
+      - {vmid: 201, name: app01}
+      - {vmid: 202, name: app02}
+  tasks:
+    - name: Download the cloud image once (skipped when the filename exists)
+      archmox.platform.archmox_volume:
+        storage: local
+        content: import
+        filename: "{{ image_file }}"
+        url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+        checksum_url: https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
+        checksum_name: noble-server-cloudimg-amd64.img
+
+    - name: Create and start the VMs
+      archmox.platform.archmox_vm:
+        vmid: "{{ item.vmid }}"
+        state: started
+        import_from: "local:import/{{ image_file }}"
+        config:
+          name: "{{ item.name }}"
+          tags: [lab]
+          cpu: {cores: 2, type: host}
+          memory: {size: 2048}
+          disks:
+            virtio0: {volume: "local:0", discard: true}
+          nets:
+            net0: {model: virtio, network: default}
+          agent: {enabled: true}
+          boot: {onboot: false}
+          cloudinit:
+            user: ubuntu
+            sshkeys: ["{{ ssh_public_key }}"]
+            ipconfig: {net0: {ip: dhcp}}
+      loop: "{{ vms }}"
+      loop_control: {label: "{{ item.name }}"}

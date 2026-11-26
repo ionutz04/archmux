@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package system serves cross-cutting endpoints: /version, /tasks,
 // /events (SSE), /apply, /cluster/resources, /cluster/tasks and
 // /cluster/options. Owned by WP-core. It is also the reference example of

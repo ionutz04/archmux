@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package events is the in-process event bus feeding GET /api/v1/events
 // (SSE) and cross-module notifications. Owned by WP-core.
 package events

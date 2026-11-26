@@ -1,0 +1,44 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Storages and a host-only network. Never enslaves a physical NIC: on a
+# workstation bridging the uplink can cut your connection. Check mode first.
+- name: Storage and networks
+  hosts: archmox_primary
+  become: true
+  tasks:
+    - name: Directory storage (nodatacow is automatic on btrfs)
+      archmox.platform.archmox_storage:
+        storage: local
+        type: dir
+        path: /var/lib/archmox/storage/local
+        content: [images, rootdir, iso, vztmpl, backup, snippets, import]
+
+    - name: Existing libvirt image directory, keep copy-on-write files untouched
+      archmox.platform.archmox_storage:
+        storage: libvirt-images
+        type: dir
+        path: /var/lib/libvirt/images
+        content: [images, iso]
+        nocow: false
+
+    - name: Isolated libvirt network for a lab
+      archmox.platform.archmox_network:
+        id: lab
+        type: libvirt
+        autostart: true
+        libvirt:
+          forward: isolated
+          bridge: virbr-lab
+          cidr: 192.168.150.1/24
+          dhcp_range: [192.168.150.10, 192.168.150.200]
+
+    - name: Host-only bridge without physical ports
+      archmox.platform.archmox_network:
+        id: vmbr1
+        type: bridge
+        autostart: true
+        method: static
+        cidr: 10.10.10.1/24
+        apply: true          # applies pending changes with auto-revert, then confirms

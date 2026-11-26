@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package cluster: membership, Tailscale discovery, join handshake, the
 // Raft-replicated store and API forwarding. Owned by WP-cluster.
 // Design: docs/ARCHITECTURE.md §7.

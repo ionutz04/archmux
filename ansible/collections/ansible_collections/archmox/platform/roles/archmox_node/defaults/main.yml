@@ -1,21 +1,65 @@
-# Path on the CONTROL side (inside the ansible container: /work/...) of the
-# locally built package, e.g. built with `cd packaging && makepkg -f`.
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+
+# --- package -------------------------------------------------------------
+# Control-side path (inside the container: /work/...) of the locally built
+# archmox-<ver>-x86_64.pkg.tar.zst (cd packaging && makepkg -f). It is copied
+# to the node and installed with `pacman -U` when the installed version
+# differs. Empty = the package must already be installed (the role checks).
 archmox_pkg_file: ""
+
+# --- node identity and config file ---------------------------------------
 archmox_node_name: "{{ inventory_hostname_short | lower }}"
+archmox_node_tags: []
+# Services enabled and started. archmox-guests is a oneshot that starts guests
+# marked onboot at boot and stops them at shutdown.
 archmox_enable_services: [archmoxd, archmox-proxy, archmox-guests]
-# Publishing the UI changes Tailscale serve state (port archmox_serve_port only).
+
+# --- Tailscale serve (UI on https://<node>.<tailnet>.ts.net:<port>) ------
+# false = the role does not touch archmox-serve at all (default: publishing
+# changes Tailscale state, so it is opt-in). true = enable + start it.
 archmox_serve_enabled: false
+# true = stop + disable archmox-serve (removes ONLY the archmox port).
+archmox_serve_remove: false
+# 443, 8443-8445 and 10000 are taken on omarchyhq; archmox uses 8006.
 archmox_serve_port: 8006
-# Open the cluster port on tailscale0 in ufw (only needed with >1 node).
+
+# --- cluster ---------------------------------------------------------------
+# Open tcp/8007 on tailscale0 in ufw (needed once there are 2+ nodes). Only
+# this one rule is added; no other ufw rule is touched.
 archmox_cluster_open_port: false
 archmox_cluster_port: 8007
+# Nodes carrying one of these tailnet tags are discovered as candidates.
 archmox_discovery_tags: ["tag:archmox"]
+# Accept discovered nodes without a click: none | all | tag list (comma
+# separated string, e.g. "tag:archmox-prod").
 archmox_auto_accept: none
+# What THIS node does with join offers: fresh | always | never | cluster:<id>
 archmox_accept_invitations: fresh
+
+# --- optional: join the tailnet (NEW nodes only) ---------------------------
+# If set, and tailscale is not logged in yet, run
+#   tailscale up --auth-key=... --advertise-tags=<archmox_tailscale_tags> --hostname=<node>
+# An already logged-in node is NEVER touched. The key must be allowed to use
+# the tag (tagOwners in the tailnet policy). Keep it in Ansible Vault.
+archmox_tailscale_authkey: ""
+archmox_tailscale_tags: ["tag:archmox"]
+archmox_tailscale_extra_args: []
+
+# --- auth, network, firewall ---------------------------------------------
 archmox_tailscale_users:
   - {login: "ionutz.jr@gmail.com", roles: [Administrator], path: /}
 archmox_network_backend: auto
 archmox_firewall_enabled: false
-# Declarative resources (api.ApplyRequest), applied after the daemon is up.
+
+# Extra config keys merged (recursively) over the generated archmox.yaml.
+archmox_config_extra: {}
+
+# --- declarative resources -------------------------------------------------
+# ApplyRequest (storages, networks, users, groups, roles, acl, vms, cts,
+# backup_jobs) reconciled after the daemon is up, owner "ansible".
 archmox_resources: {}
 archmox_resources_prune: false
+# Seconds to wait for the daemon socket after (re)start.
+archmox_socket_wait: 60

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package auth: principals, authentication and path-based RBAC. Owned by WP-auth.
 //
 // Authentication methods (see docs/ARCHITECTURE.md §8):

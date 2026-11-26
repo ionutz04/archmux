@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package api holds the wire types shared by the daemon, the CLI, the UI
 // (through api/openapi.yaml) and the Ansible modules.
 //

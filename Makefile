@@ -5,7 +5,7 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS   := -X archmox.dev/archmox/internal/version.Version=$(VERSION) -X archmox.dev/archmox/internal/version.Commit=$(COMMIT)
 GOTAGS    ?=
 
-.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes route-drift run-dev run-proxy-dev pkg clean openapi-check
+.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes route-drift run-dev run-proxy-dev pkg pkg-test install-dev ansible-test spdx spdx-check clean openapi-check
 
 all: build
 
@@ -59,6 +59,25 @@ run-proxy-dev: build
 
 pkg:
 	cd packaging && makepkg -f
+
+# Offline tests of packaging/libexec (archmox-serve, qemu-check).
+pkg-test:
+	packaging/test/test.sh
+
+# Build AND install the local package (needs root; never run by agents).
+install-dev:
+	cd packaging && makepkg -fsi
+
+# Ansible collection tests in a container (unit, yamllint, syntax, ansible-test sanity).
+ansible-test:
+	ansible/test.sh
+
+# SPDX headers (AGPL-3.0-or-later) on all source files.
+spdx:
+	packaging/spdx.sh
+
+spdx-check:
+	packaging/spdx.sh --check
 
 clean:
 	rm -rf bin packaging/src packaging/pkg packaging/*.pkg.tar.*

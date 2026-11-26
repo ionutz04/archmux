@@ -1,19 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# archmox.install - pacman scriptlets. Nothing here starts, stops or restarts
+# a guest, and nothing changes Tailscale state except removing our own serve
+# port on package removal.
+
 post_install() {
   cat <<'MSG'
-==> archmox installed. Next steps (nothing was started automatically):
-    1. Review /etc/archmox/archmox.yaml (example: /usr/share/archmox/archmox.yaml.example)
+==> archmox installed. Nothing was started or enabled automatically.
+    1. Review /etc/archmox/archmox.yaml (annotated: /usr/share/archmox/archmox.yaml.example)
     2. systemctl enable --now archmoxd archmox-proxy archmox-guests
-    3. archmox adopt scan            # see what libvirt objects can be adopted
-    4. Publish the UI on your tailnet (changes Tailscale serve state, port 8006 only):
+    3. archmox version ; archmox adopt scan      # read-only: what libvirt objects exist
+    4. Optional, changes Tailscale serve state (ONLY the archmox port, default 8006):
          systemctl enable --now archmox-serve
        then open https://<this-node>.<tailnet>.ts.net:8006
+    Non-root CLI use: add the user to group "archmox" (daemon socket 0660 root:archmox).
+    Full guide: /usr/share/doc/archmox/INSTALL.md
 MSG
 }
 
 post_upgrade() {
-  echo "==> archmox: running guests are not affected; daemons were try-restarted by the pacman hook."
+  echo "==> archmox upgraded: guests are not affected; archmoxd/archmox-proxy are try-restarted by the pacman hook."
+  echo "    archmox-serve and archmox-guests are never restarted by an upgrade."
 }
 
 pre_remove() {
-  echo "==> archmox: guests, storages and /var/lib/archmox are left in place."
+  # Stop only what can be stopped safely. archmox-guests is NOT stopped: its
+  # ExecStop would shut down every guest. Guests and libvirt keep running.
+  if systemctl is-active --quiet archmox-serve.service 2>/dev/null; then
+    systemctl stop archmox-serve.service || true   # removes only the archmox serve port
+  fi
+  systemctl disable archmox-serve.service archmox-guests.service archmox-proxy.service archmoxd.service >/dev/null 2>&1 || true
+  systemctl stop archmox-proxy.service archmoxd.service >/dev/null 2>&1 || true
+  echo "==> archmox removed: guests, storages and /var/lib/archmox are left in place; edited config is kept as .pacsave."
 }

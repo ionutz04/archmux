@@ -1,4 +1,5 @@
 [Unit]
+Documentation=file:///usr/share/doc/archmox/INSTALL.md
 Description=Publish the archmox UI on the tailnet (tailscale serve, archmox port only)
 After=tailscaled.service archmox-proxy.service
 Requires=archmox-proxy.service
@@ -7,11 +8,14 @@ Wants=tailscaled.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# Reads tailscale.serve.https_port from /etc/archmox/archmox.yaml and runs
+# Reads tailscale.serve.https_port (default 8006) from /etc/archmox/archmox.yaml
+# and runs
 #   tailscale serve --bg --https=<port> unix:/run/archmox/proxy/proxy.sock
-# It never resets or touches other serve ports.
-ExecStart=/usr/bin/archmoxd tsserve up
-ExecStop=/usr/bin/archmoxd tsserve down
+# It never runs `serve reset`, never touches other ports, and refuses to
+# overwrite a port that serves something else. Stopping the unit removes only
+# that one port. Reserved on this host: 443, 8443-8445, 10000.
+ExecStart=/usr/lib/archmox/archmox-serve up
+ExecStop=/usr/lib/archmox/archmox-serve down
 
 [Install]
 WantedBy=multi-user.target

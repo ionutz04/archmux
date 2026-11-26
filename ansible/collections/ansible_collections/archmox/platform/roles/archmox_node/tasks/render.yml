@@ -1,0 +1,33 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+# Computes archmox_effective_config from the role variables (no side effects).
+- name: Build the effective archmox.yaml
+  ansible.builtin.set_fact:
+    archmox_effective_config: >-
+      {{ archmox_base_config | combine(archmox_config_extra, recursive=True) }}
+  vars:
+    archmox_base_config:
+      version: 1
+      node: "{{ {'name': archmox_node_name} | combine({'tags': archmox_node_tags} if archmox_node_tags | length > 0 else {}) }}"
+      tailscale:
+        serve:
+          enabled: "{{ archmox_serve_enabled | bool }}"
+          https_port: "{{ archmox_serve_port | int }}"
+      listen:
+        cluster_port: "{{ archmox_cluster_port | int }}"
+      auth:
+        tailscale:
+          enabled: true
+          users: "{{ archmox_tailscale_users }}"
+      cluster:
+        discovery:
+          enabled: true
+          tags: "{{ archmox_discovery_tags }}"
+        auto_accept: "{{ archmox_auto_accept }}"
+        join:
+          accept_invitations: "{{ archmox_accept_invitations }}"
+      network:
+        backend: "{{ archmox_network_backend }}"
+      firewall:
+        enabled: "{{ archmox_firewall_enabled | bool }}"

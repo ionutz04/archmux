@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package network: host networking (bridges, bonds, VLANs) and libvirt
 // networks. Owned by WP-net.
 //

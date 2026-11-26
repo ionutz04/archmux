@@ -1,79 +1,104 @@
-# Maintainer: local build (archmox is NOT published to the AUR)
-# Build from the repo checkout:  cd packaging && makepkg -si
-# Owned by WP-pkg. Skeleton: builds and installs the binaries, units and data files.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Maintainer: local build only (archmox is NOT published to the AUR)
+#
+# Build from the repo checkout (no sources are downloaded for the package
+# itself; Go modules and npm packages are fetched in prepare()):
+#   cd packaging && makepkg -f          # or: make pkg
+#   sudo pacman -U archmox-*.pkg.tar.zst
+# Use `makepkg -f --nodeps` to build without the build dependencies installed.
+# See docs/INSTALL.md.
 
 pkgname=archmox
-pkgver=0.0.0
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Proxmox-VE-like virtualization platform for Arch Linux (libvirt VMs, LXC containers, Tailscale-native UI)"
 arch=('x86_64')
 url="https://archmox.dev"
-license=('custom:unlicensed')   # TODO: license decision (WORKPLAN open question 9)
+license=('AGPL-3.0-or-later')
 depends=(
   'libvirt' 'qemu-base' 'edk2-ovmf' 'swtpm' 'dnsmasq'
-  'nftables' 'iptables-nft' 'tailscale'
+  'nftables' 'iptables-nft' 'tailscale' 'jq'
   'lxc' 'lxcfs' 'btrfs-progs' 'pam' 'glibc'
 )
 optdepends=(
   'lvm2: LVM-thin storage'
   'nfs-utils: NFS storage'
   'smartmontools: disk SMART status'
+  'qemu-guest-agent: guest agent (install inside guests)'
   'zfs-utils: ZFS pool storage (AUR, optional)'
 )
 makedepends=('go' 'nodejs' 'npm' 'git')
 backup=('etc/archmox/archmox.yaml' 'etc/pam.d/archmox')
 install=archmox.install
-options=('!lto')
+options=('!lto' '!debug')
 source=()
 sha256sums=()
 
+# The repository checkout this PKGBUILD lives in.
 _repo() { realpath "$startdir/.."; }
-
-pkgver() {
-  cd "$(_repo)"
-  printf "0.0.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
-}
+# Private copy of the tracked + untracked (non-ignored) sources: vendoring and
+# npm run inside it, so the checkout stays clean.
+_src() { echo "$srcdir/$pkgname-src"; }
 
 prepare() {
-  cd "$(_repo)"
-  # Network is allowed in prepare(), not in build(): fetch Go modules and npm deps here.
-  go mod download
+  local repo dst
+  repo="$(_repo)"; dst="$(_src)"
+  rm -rf "$dst"; mkdir -p "$dst"
+  (cd "$repo" && git ls-files -z --cached --others --exclude-standard \
+      | tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$dst"
+
+  cd "$dst"
+  # Network is allowed in prepare(), not in build(): fetch dependencies here.
+  go mod vendor
   if [ -f web/package-lock.json ]; then
     (cd web && npm ci --no-audit --no-fund)
+  else
+    warning "web/package-lock.json missing: building without the web UI (placeholder page)"
   fi
 }
 
 build() {
-  cd "$(_repo)"
+  cd "$(_src)"
   export CGO_ENABLED=1
   export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
-  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=vendor -modcacherw"
   if [ -d web/node_modules ]; then
     (cd web && npm run build)
   fi
-  local ld="-linkmode=external -X archmox.dev/archmox/internal/version.Version=${pkgver} -X archmox.dev/archmox/internal/version.Commit=$(git rev-parse --short HEAD)"
+  local commit
+  commit="$(git -C "$(_repo)" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  local ld="-linkmode=external -extldflags '${LDFLAGS}' -X archmox.dev/archmox/internal/version.Version=${pkgver} -X archmox.dev/archmox/internal/version.Commit=${commit}"
   go build -tags pam -ldflags "$ld" -o "$srcdir/archmoxd" ./cmd/archmoxd
   go build -ldflags "$ld" -o "$srcdir/archmox" ./cmd/archmox
 }
 
 check() {
-  cd "$(_repo)"
+  cd "$(_src)"
+  export GOFLAGS="-mod=vendor -modcacherw"
   go test ./...
+  bash packaging/test/test.sh
 }
 
 package() {
-  local r; r="$(_repo)"
+  local s; s="$(_src)"
   install -Dm755 "$srcdir/archmoxd" "$pkgdir/usr/bin/archmoxd"
   install -Dm755 "$srcdir/archmox" "$pkgdir/usr/bin/archmox"
 
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$r"/packaging/systemd/*.service
-  install -Dm644 "$r/packaging/archmox.sysusers" "$pkgdir/usr/lib/sysusers.d/archmox.conf"
-  install -Dm644 "$r/packaging/archmox.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/archmox.conf"
-  install -Dm644 "$r/packaging/pam/archmox" "$pkgdir/etc/pam.d/archmox"
-  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$r"/packaging/hooks/*.hook
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$s"/packaging/systemd/*.service
+  install -Dm644 "$s/packaging/archmox.sysusers" "$pkgdir/usr/lib/sysusers.d/archmox.conf"
+  install -Dm644 "$s/packaging/archmox.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/archmox.conf"
+  install -Dm644 "$s/packaging/pam/archmox" "$pkgdir/etc/pam.d/archmox"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$s"/packaging/hooks/*.hook
+  install -Dm755 -t "$pkgdir/usr/lib/archmox" "$s"/packaging/libexec/*
 
-  install -Dm644 "$r/packaging/archmox.yaml.example" "$pkgdir/usr/share/archmox/archmox.yaml.example"
-  install -Dm640 "$r/packaging/archmox.yaml.default" "$pkgdir/etc/archmox/archmox.yaml"
-  install -Dm644 "$r/api/openapi.yaml" "$pkgdir/usr/share/archmox/openapi.yaml"
-  install -Dm644 -t "$pkgdir/usr/share/doc/archmox" "$r/README.md" "$r"/docs/*.md
+  install -Dm644 "$s/packaging/archmox.yaml.example" "$pkgdir/usr/share/archmox/archmox.yaml.example"
+  install -Dm640 "$s/packaging/archmox.yaml.default" "$pkgdir/etc/archmox/archmox.yaml"
+  install -Dm644 "$s/api/openapi.yaml" "$pkgdir/usr/share/archmox/openapi.yaml"
+
+  # Agent skill, for agents that look under /usr/share.
+  install -d "$pkgdir/usr/share/archmox/skills"
+  cp -r --no-preserve=mode,ownership "$s/skills/archmox-ansible" "$pkgdir/usr/share/archmox/skills/"
+
+  install -Dm644 -t "$pkgdir/usr/share/doc/archmox" "$s/README.md" "$s"/docs/*.md
+  install -Dm644 "$s/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

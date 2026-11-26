@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Run by the pacman hook archmox-qemu.hook after qemu-*/libvirt upgrades.
+# Warns about guests whose QEMU process still runs the OLD binary (its
+# /proc/<pid>/exe points at a replaced file, shown as "(deleted)"). It only
+# prints; it never restarts guests, libvirtd or anything else, and it never
+# fails the pacman transaction.
+#
+# Environment (for tests): PROC_ROOT (default /proc).
+set -uo pipefail
+
+PROC="${PROC_ROOT:-/proc}"
+found=()
+
+for d in "$PROC"/[0-9]*; do
+  [[ -d "$d" ]] || continue
+  exe="$(readlink "$d/exe" 2>/dev/null)" || continue
+  case "$exe" in
+    *qemu-system-*" (deleted)") ;;
+    *) continue ;;
+  esac
+  pid="${d##*/}"
+  name="$(tr '\0' '\n' < "$d/cmdline" 2>/dev/null | sed -n 's/^guest=\([^,]*\).*/\1/p' | head -n1)"
+  found+=("${name:-pid $pid} (pid $pid)")
+done
+
+if (( ${#found[@]} > 0 )); then
+  echo "archmox: ${#found[@]} VM(s) are still running the old QEMU binary after the upgrade:"
+  printf '  - %s\n' "${found[@]}"
+  echo "archmox: they keep working; restart each one (shutdown + start, not reboot from inside) to use the new QEMU."
+  echo "archmox: archmox never restarts guests by itself. The UI shows a \"needs restart\" flag."
+else
+  echo "archmox: no running VM uses a replaced QEMU binary."
+fi
+
+# Tell the daemon to re-scan and raise its event/notification (optional; the
+# subcommand may not exist in older builds).
+if [[ -z "${PROC_ROOT:-}" ]] && command -v archmox >/dev/null 2>&1; then
+  archmox node needs-restart --notify >/dev/null 2>&1 || true
+fi
+exit 0

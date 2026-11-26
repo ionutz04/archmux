@@ -1,10 +1,18 @@
-# Adopt existing libvirt objects in place (see docs/runbooks/ADOPTION.md).
-# Run with --check first: it prints the plan without changing anything.
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Adopt existing libvirt objects in place (docs/runbooks/ADOPTION.md).
+# Step 1 (plan, changes nothing, prints what would happen):
+#   ansible/run.sh -K --check playbooks/adopt.yml
+# Step 2 (for real, after reading the plan):
+#   ansible/run.sh -K playbooks/adopt.yml
+# Networks go first, then the VM. The libvirt XML is backed up first.
 - name: Adopt libvirt objects
-  hosts: archmox
+  hosts: archmox_primary
   become: true
   tasks:
-    - name: Adopt networks, then the VM (module provided by WP-ansible)
+    - name: Adopt networks and VMs
       archmox.platform.archmox_adopt:
         kind: "{{ item.kind }}"
         name: "{{ item.name }}"
@@ -13,3 +21,11 @@
         - {kind: network, name: default}
         - {kind: network, name: sportradar}
         - {kind: vm, name: ubuntu2204, vmid: 100}
+      register: adopted
+
+    - name: Show the plan (check mode)
+      ansible.builtin.debug:
+        msg: "{{ item.plan | default('already adopted') }}"
+      loop: "{{ adopted.results }}"
+      loop_control: {label: "{{ item.item.name }}"}
+      when: ansible_check_mode

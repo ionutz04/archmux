@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package host serves node-level endpoints: /nodes, /nodes/{node}/status,
 // prerequisites, services, journal, DNS/time, power and stats/RRD. Owned
 // by WP-core. Host shell (termproxy), startall/stopall and updates come

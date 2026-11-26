@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package version carries build metadata. Values are set with
 // -ldflags "-X archmox.dev/archmox/internal/version.Version=...".
 package version

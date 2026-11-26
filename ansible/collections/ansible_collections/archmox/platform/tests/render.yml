@@ -1,0 +1,42 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+# Offline test of the role's config rendering (no host is touched):
+#   ansible-playbook -i localhost, tests/render.yml -c local
+- name: archmox_node renders a valid archmox.yaml structure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    inventory_hostname_short: Node2
+    archmox_serve_enabled: true
+    archmox_node_tags: [lab]
+    archmox_auto_accept: "tag:archmox-prod"
+    archmox_config_extra: {log: {level: debug}}
+  tasks:
+    - name: Compute the effective config
+      ansible.builtin.include_role:
+        name: archmox.platform.archmox_node
+        tasks_from: render
+
+    - name: Check types and values
+      ansible.builtin.assert:
+        that:
+          - archmox_effective_config.version == 1
+          - archmox_effective_config.node.name == 'node2'
+          - archmox_effective_config.node.tags == ['lab']
+          - archmox_effective_config.tailscale.serve.enabled is boolean
+          - archmox_effective_config.tailscale.serve.enabled
+          - archmox_effective_config.tailscale.serve.https_port == 8006
+          - archmox_effective_config.listen.cluster_port == 8007
+          - archmox_effective_config.firewall.enabled is boolean
+          - not archmox_effective_config.firewall.enabled
+          - archmox_effective_config.cluster.auto_accept == 'tag:archmox-prod'
+          - archmox_effective_config.cluster.join.accept_invitations == 'fresh'
+          - archmox_effective_config.cluster.discovery.tags == ['tag:archmox']
+          - archmox_effective_config.auth.tailscale.users[0].login == 'ionutz.jr@gmail.com'
+          - archmox_effective_config.log.level == 'debug'
+
+    - name: Render as YAML (must parse back to the same data)
+      ansible.builtin.assert:
+        that: (archmox_effective_config | to_nice_yaml | from_yaml) == archmox_effective_config
