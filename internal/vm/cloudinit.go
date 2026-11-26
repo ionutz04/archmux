@@ -247,6 +247,12 @@ func (m *Module) ensureCloudInit(ctx context.Context, cfg *api.VMConfig, force b
 		}
 		name := "vm-" + cfg.VMID.String() + "-cloudinit.raw" // dir storages accept only qcow2/raw/vmdk image names
 		volid, err = m.Storage.Alloc(ctx, storageID, cfg.VMID, name, int64(len(iso)), "raw")
+		if api.IsCode(err, api.CodeConflict) {
+			// The name is deterministic and owned by this VMID: a seed left
+			// behind (e.g. by an earlier guest with this id) is reused and
+			// overwritten below instead of starting without cloud-init.
+			volid, err = storageID+":"+cfg.VMID.String()+"/"+name, nil
+		}
 		if err != nil {
 			return false, err
 		}

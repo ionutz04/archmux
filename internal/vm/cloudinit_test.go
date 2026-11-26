@@ -5,15 +5,20 @@ package vm
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kdomanski/iso9660"
 
 	"archmox.dev/archmox/internal/api"
+	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/storage"
+	"archmox.dev/archmox/internal/store"
 )
 
 func TestCloudInitRender(t *testing.T) {
@@ -91,4 +96,68 @@ func keysOf(m map[string]string) []string {
 	}
 	sortStrings(out)
 	return out
+}
+
+// ciStorage: Alloc reports that the seed volume already exists (left behind
+// by an earlier guest with the same VMID); Path maps it into a temp dir.
+type ciStorage struct {
+	storage.Manager
+	dir string
+}
+
+func (s ciStorage) Alloc(context.Context, string, api.VMID, string, int64, string) (string, error) {
+	return "", api.Conflict("volume teststore:9001/vm-9001-cloudinit.raw already exists")
+}
+
+func (s ciStorage) Path(_ context.Context, volid string) (string, string, error) {
+	return filepath.Join(s.dir, strings.ReplaceAll(volid, "/", "_")), "raw", nil
+}
+
+// Found live: a stale vm-<id>-cloudinit.raw made every start log "cloud-init
+// ISO not regenerated: conflict" and boot the guest without its seed.
+func TestCloudInitReusesExistingSeedVolume(t *testing.T) {
+	dir := t.TempDir()
+	m := &Module{Storage: ciStorage{dir: dir}, deps: &server.Deps{Store: store.NewMemory()}}
+	cfg := &api.VMConfig{
+		VMID: 9001, Name: "amxtest-9001", Machine: "pc-q35-11.1",
+		Disks:     map[string]api.DiskConfig{"scsi0": {Volume: "teststore:9001/vm-9001-disk-0.qcow2"}},
+		Nets:      map[string]api.NICConfig{"net0": {MAC: "52:54:00:00:90:01"}},
+		CloudInit: &api.CloudInitConfig{User: "amxtest", IPConfig: map[string]api.CloudInitIP{"net0": {IP: "dhcp"}}},
+	}
+	wrote, err := m.ensureCloudInit(context.Background(), cfg, false)
+	if err != nil || !wrote {
+		t.Fatalf("ensureCloudInit: wrote=%v err=%v", wrote, err)
+	}
+	slot, ok := cloudInitDiskSlot(cfg)
+	if !ok || cfg.Disks[slot].Volume != "teststore:9001/vm-9001-cloudinit.raw" {
+		t.Fatalf("seed not attached: %+v", cfg.Disks)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "teststore:9001_vm-9001-cloudinit.raw")); err != nil || fi.Size() == 0 {
+		t.Fatalf("seed ISO not written: %v", err)
+	}
+}
+
+func TestCloneGetsOneSeedInTheSourceSlot(t *testing.T) {
+	disks := map[string]api.DiskConfig{
+		"scsi0": {Volume: "teststore:9003/vm-9003-disk-0.qcow2"},
+		"sata1": {Volume: "teststore:9002/vm-9002-cloudinit.raw", Media: "cdrom", Format: "raw"},
+	}
+	dropCloudInitSeeds(disks)
+	m := &Module{Storage: ciStorage{dir: t.TempDir()}, deps: &server.Deps{Store: store.NewMemory()}}
+	cfg := &api.VMConfig{VMID: 9001, Machine: "pc-q35-11.1", Disks: disks, CloudInit: &api.CloudInitConfig{User: "amxtest"}}
+	if _, err := m.ensureCloudInit(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	cds := 0
+	for slot, d := range cfg.Disks {
+		if d.Media == "cdrom" {
+			cds++
+			if slot != "sata1" || !strings.Contains(d.Volume, "-cloudinit.") {
+				t.Errorf("unexpected CD-ROM %s: %+v", slot, d)
+			}
+		}
+	}
+	if cds != 1 {
+		t.Fatalf("want exactly one CD-ROM (the seed), got %d: %+v", cds, cfg.Disks)
+	}
 }

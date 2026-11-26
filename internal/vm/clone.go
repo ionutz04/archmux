@@ -110,14 +110,23 @@ func (m *Module) hClone(r *server.Request) (any, error) {
 	})
 }
 
+// dropCloudInitSeeds removes the source's cloud-init seed from the clone's
+// disks: the clone gets its own seed (ensureCloudInit picks the slot).
+// Keeping the slot as an empty CD-ROM made it a second, stray drive on
+// every clone generation (found live on a linked clone).
+func dropCloudInitSeeds(disks map[string]api.DiskConfig) {
+	for slot, d := range disks {
+		if d.Media == "cdrom" && strings.Contains(d.Volume, "-cloudinit.") {
+			delete(disks, slot)
+		}
+	}
+}
+
 func (m *Module) clone(ctx context.Context, src, dst *api.VMConfig, full bool, targetStorage string, log tasks.Logger) error {
+	dropCloudInitSeeds(dst.Disks)
 	for _, slot := range SortedDiskSlots(src.Disks) {
 		d := src.Disks[slot]
 		if d.Media == "cdrom" {
-			if strings.Contains(d.Volume, "-cloudinit.") {
-				d.Volume = "none"
-				dst.Disks[slot] = d
-			}
 			continue
 		}
 		if strings.HasPrefix(d.Volume, api.PathStorage+":") {
