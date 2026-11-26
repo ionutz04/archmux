@@ -153,6 +153,11 @@ export function CloudInit({ node, vmid, cfg }: { node: string; vmid: number; cfg
         </form>
       </Panel>
       <Panel title="Generated configuration">
+        {!cfg.cloudinit ? (
+          <Text size="sm" c="dimmed" data-testid="ci-none">
+            No cloud-init configuration yet. Save the settings above to generate one.
+          </Text>
+        ) : (
         <Tabs defaultValue="user">
           <Tabs.List>
             <Tabs.Tab value="user">user-data</Tabs.Tab>
@@ -165,6 +170,7 @@ export function CloudInit({ node, vmid, cfg }: { node: string; vmid: number; cfg
             </Tabs.Panel>
           ))}
         </Tabs>
+        )}
       </Panel>
     </Stack>
   );

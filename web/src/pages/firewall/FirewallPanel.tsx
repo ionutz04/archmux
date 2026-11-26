@@ -174,7 +174,7 @@ function FirewallView({ title, ops, log, ruleset, note }: { title: string; ops: 
           {note ? ` ${note}` : ""}
         </Text>
       </Alert>
-      <Tabs defaultValue="rules">
+      <Tabs defaultValue="rules" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="rules">Rules</Tabs.Tab>
           <Tabs.Tab value="options">Options</Tabs.Tab>

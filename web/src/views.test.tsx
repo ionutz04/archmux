@@ -66,9 +66,45 @@ describe("firewall security groups and IP sets", () => {
     expect(rec.find("DELETE", "/api/v1/cluster/firewall/ipset/management/10.9.0.0/16")).toHaveLength(1);
   });
 
+  it("loads the ruleset and the log only when their tab is opened", async () => {
+    rec = recordRequests();
+    const { user } = renderApp("/node/omarchyhq/firewall");
+    await screen.findByRole("tab", { name: "Ruleset" });
+    await screen.findByText("Add rule");
+    expect(rec.find("GET", "/api/v1/nodes/omarchyhq/firewall/ruleset")).toHaveLength(0);
+    expect(rec.find("GET", "/api/v1/nodes/omarchyhq/firewall/log")).toHaveLength(0);
+    await user.click(screen.getByRole("tab", { name: "Ruleset" }));
+    await waitFor(() => expect(rec.find("GET", "/api/v1/nodes/omarchyhq/firewall/ruleset")).toHaveLength(1));
+  });
+
   it("shows the compiled ruleset of a node", async () => {
     const { user } = renderApp("/node/omarchyhq/firewall");
     await user.click(await screen.findByRole("tab", { name: "Ruleset" }));
     expect(await screen.findByTestId("fw-ruleset")).toHaveTextContent("table inet archmox");
+  });
+});
+
+describe("cloud-init tab", () => {
+  it("does not fetch generated config for a VM without cloud-init", async () => {
+    rec = recordRequests();
+    renderApp("/node/omarchyhq/qemu/100/cloudinit");
+    expect(await screen.findByTestId("ci-none")).toBeInTheDocument();
+    await rec.settle();
+    expect(rec.find("GET", "/api/v1/nodes/omarchyhq/qemu/100/cloudinit/dump")).toHaveLength(0);
+  });
+
+  it("shows the generated user-data for a VM with cloud-init", async () => {
+    renderApp("/node/omarchyhq/qemu/9000/cloudinit");
+    expect(await screen.findByRole("tab", { name: "user-data" })).toBeInTheDocument();
+    expect(screen.queryByTestId("ci-none")).not.toBeInTheDocument();
+  });
+});
+
+describe("resource tree", () => {
+  it("marks adopted guests and networks", async () => {
+    renderApp("/datacenter/summary");
+    expect(await screen.findByTestId("adopted-qemu/100")).toHaveTextContent("adopted");
+    expect(await screen.findByTestId("adopted-network/omarchyhq/default")).toBeInTheDocument();
+    expect(screen.queryByTestId("adopted-qemu/9000")).not.toBeInTheDocument();
   });
 });
