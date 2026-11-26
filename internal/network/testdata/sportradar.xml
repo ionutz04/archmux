@@ -1,0 +1,13 @@
+<network>
+  <name>sportradar</name>
+  <uuid>da670a43-c1c3-4dca-a7a8-c1867d36b543</uuid>
+  <forward mode='nat'/>
+  <bridge name='virbr-sr' stp='on' delay='0'/>
+  <mac address='52:54:00:b5:36:ff'/>
+  <ip address='192.168.168.1' prefix='24'>
+    <dhcp>
+      <range start='192.168.168.100' end='192.168.168.254'/>
+    </dhcp>
+  </ip>
+</network>
+
