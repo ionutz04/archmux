@@ -7,17 +7,33 @@
 // Volume IDs are "storage:volname" (see api.VolID). volname layout for
 // file-based storages (dir, nfs, btrfs):
 //
-//	images   <vmid>/vm-<vmid>-disk-<n>.<fmt>     (dir/nfs)
-//	         <vmid>/vm-<vmid>-disk-<n>/disk.raw   (btrfs: one subvolume per disk)
-//	rootdir  <vmid>/subvol-<vmid>-disk-<n>         (dir: directory; btrfs: subvolume)
-//	iso      iso/<file>.iso
-//	vztmpl   vztmpl/<file>.tar.{xz,zst,gz}
-//	backup   backup/<file>
-//	snippets snippets/<file>
+//	images   <vmid>/vm-<vmid>-disk-<n>.<fmt>      dir/nfs: file images/<vmid>/vm-<vmid>-disk-<n>.<fmt>
+//	                                              btrfs:   subvolume images/<vmid>/vm-<vmid>-disk-<n>/ holding disk.raw
+//	         <vmid>/base-<vmid>-disk-<n>.<fmt>    template (base) images, same layout
+//	rootdir  <vmid>/subvol-<vmid>-disk-<n>         directory (dir/nfs) or subvolume (btrfs) images/<vmid>/subvol-...
+//	iso      iso/<file>.iso                        template/iso/<file>
+//	vztmpl   vztmpl/<file>.tar.{xz,zst,gz}         template/cache/<file>
+//	backup   backup/<file>                         dump/<file>
+//	snippets snippets/<file>                       snippets/<file>
+//	import   import/<file>                         import/<file>
+//	(dir)    <file>                                a top-level file of the storage path: images adopted
+//	                                              in place (e.g. libvirt-images:ubuntu2204.qcow2)
 //
-// Directory layout under the storage path: images/<vmid>/, private/<vmid>/
-// (rootdir), template/iso/, template/cache/, dump/, snippets/ (Proxmox layout).
-// lvmthin volnames: vm-<vmid>-disk-<n>. zfspool: vm-<vmid>-disk-<n> (zvol) or subvol-...
+// Directory layout under the storage path (Proxmox layout): images/<vmid>/,
+// template/iso/, template/cache/, dump/, snippets/, import/. Subdirectories
+// are created by Activate only on a fresh (missing or empty) storage path;
+// on an existing directory (adoption of /var/lib/libvirt/images) nothing is
+// created until a volume of that content type is written.
+//
+// lvmthin volnames: vm-<vmid>-disk-<n> (thin LV, raw). Rootdir volumes are
+// thin LVs with an ext4 filesystem and the LV tag "archmox-rootdir"; their
+// Path format is "raw" (the CT layer mounts them). Snapshots are thin LVs
+// named snap_<volname>_<snap>.
+// zfspool: vm-<vmid>-disk-<n> (zvol) or subvol-... (stub; not implemented).
+//
+// Formats: Alloc takes "qcow2", "raw", "vmdk" or "subvol". "subvol" (or a
+// name starting with "subvol-") allocates a container root directory; Path
+// returns format "subvol" for directory volumes.
 package storage
 
 import (
@@ -48,7 +64,10 @@ type Plugin interface {
 	Deactivate(ctx context.Context, cfg *api.StorageConfig) error
 	Status(ctx context.Context, cfg *api.StorageConfig) (api.StorageStatus, error)
 	List(ctx context.Context, cfg *api.StorageConfig, content api.ContentType, vmid api.VMID) ([]api.Volume, error)
-	// Alloc creates a volume; name "" = next free vm-<vmid>-disk-<n>.
+	// Info returns the listing entry of one volume (api.NotFound if missing).
+	Info(ctx context.Context, cfg *api.StorageConfig, volname string) (api.Volume, error)
+	// Alloc creates a volume; name "" = next free vm-<vmid>-disk-<n>
+	// (subvol-<vmid>-disk-<n> for format "subvol").
 	Alloc(ctx context.Context, cfg *api.StorageConfig, vmid api.VMID, name string, sizeBytes int64, format string) (volname string, err error)
 	Free(ctx context.Context, cfg *api.StorageConfig, volname string) error
 	// Path returns the host path (file or block device) and format.
