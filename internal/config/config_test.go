@@ -82,6 +82,9 @@ func TestLoadFullExample(t *testing.T) {
 			}
 			t.Fatalf("%s: %s", p, FormatError(err))
 		}
+		if u := c.Auth.Tailscale.Users; len(u) != 1 || u[0].Login != "ionutz.jr@gmail.com" || len(u[0].Roles) != 1 || u[0].Roles[0] != "Administrator" || u[0].Path != "/" || c.Auth.Tailscale.Autocreate {
+			t.Errorf("%s: Administrator mapping = %+v autocreate=%v", p, u, c.Auth.Tailscale.Autocreate)
+		}
 		if !strings.HasSuffix(p, ".example") {
 			continue
 		}

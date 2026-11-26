@@ -48,6 +48,8 @@ archmox_tailscale_tags: ["tag:archmox"]
 archmox_tailscale_extra_args: []
 
 # --- auth, network, firewall ---------------------------------------------
+# The only Administrator (docs/DECISIONS.md #4); autocreate is always off,
+# so no other tailnet user gets an account.
 archmox_tailscale_users:
   - {login: "ionutz.jr@gmail.com", roles: [Administrator], path: /}
 archmox_network_backend: auto

@@ -1,3 +1,14 @@
 # /etc/archmox/archmox.yaml - see /usr/share/archmox/archmox.yaml.example
-# and docs/ARCHITECTURE.md §6. An empty file means built-in defaults.
+# and docs/ARCHITECTURE.md §6. Keys left out use the built-in defaults.
 version: 1
+
+auth:
+  tailscale:
+    enabled: true
+    # The only Administrator (docs/DECISIONS.md #4). Other tailnet users get
+    # no account: autocreate stays off.
+    users:
+      - login: ionutz.jr@gmail.com
+        roles: [Administrator]
+        path: /
+    autocreate: false

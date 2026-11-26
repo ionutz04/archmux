@@ -20,6 +20,7 @@
         tailscale:
           enabled: true
           users: "{{ archmox_tailscale_users }}"
+          autocreate: false
       cluster:
         discovery:
           enabled: true
