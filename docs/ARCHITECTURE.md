@@ -459,7 +459,7 @@ Live migration (libvirt peer-to-peer over the tailnet with `migrate_uri=tcp://<t
 
 Tailscale and ticket authentication are ambient: the browser sends them automatically. For unsafe methods (POST/PUT/DELETE):
 - ticket auth needs `CSRFPreventionToken` (returned at login).
-- tailscale auth needs `X-Requested-With: archmox`. A cross-site page cannot set custom headers without a CORS preflight, and archmox never answers preflights. If `Origin` is present it must equal the serve origin.
+- tailscale auth needs `X-Requested-With: archmox`. A cross-site page cannot set custom headers without a CORS preflight, and archmox never answers preflights. If `Origin` is present it must equal the serve origin, the scheme://host[:port] the browser used. tailscale serve rewrites `Host` to `localhost` for a unix-socket backend, so the proxy takes it from serve's `X-Forwarded-Host`/`X-Forwarded-Proto` (trusted only from tailscaled on the serve socket). WebSocket upgrades get the same `Origin` check, since browsers send them without CORS.
 - Token and peercred auth are exempt.
 
 ### 8.4 ACL paths and privileges

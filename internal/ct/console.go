@@ -150,7 +150,10 @@ func (m *Module) consoleWS(r *server.Request) (any, error) {
 	if err != nil || in.State != "RUNNING" {
 		return fail(409, fmt.Sprintf("CT %d is not running", vmid))
 	}
-	c, err := websocket.Accept(r.W, r.HTTP, &websocket.AcceptOptions{Subprotocols: []string{"binary"}})
+	// The daemon's Host is "archmoxd", never the browser's, so the
+	// library's same-host check cannot pass; access.Authenticate has
+	// already matched Origin against the origin the proxy reported.
+	c, err := websocket.Accept(r.W, r.HTTP, &websocket.AcceptOptions{Subprotocols: []string{"binary"}, OriginPatterns: []string{"*"}})
 	if err != nil {
 		return nil, err
 	}

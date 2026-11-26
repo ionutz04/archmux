@@ -58,9 +58,12 @@ const (
 	HdrTSName   = "X-Archmox-Tailscale-Name"
 	HdrTSCaps   = "X-Archmox-Tailscale-Caps"
 	HdrClientIP = "X-Archmox-Client-IP"
-	// HdrOrigin is the origin the proxy was reached at ("https://<host>"
-	// on the serve socket, "http://<host>" on listen.http). The daemon
-	// compares a browser's Origin header with it (CSRF, ARCHITECTURE 8.3).
+	// HdrOrigin is the origin the browser reached the proxy at
+	// (scheme://host[:port]; behind tailscale serve taken from its
+	// X-Forwarded-Host/-Proto, since serve rewrites Host to "localhost"
+	// for unix-socket backends). The daemon compares a browser's Origin
+	// header with it on unsafe methods and WebSocket upgrades (CSRF,
+	// ARCHITECTURE 8.3).
 	HdrOrigin = "X-Archmox-Origin"
 	// HdrForwarded carries the original principal of a request forwarded by
 	// another member: base64url (no padding) of the JSON encoding of

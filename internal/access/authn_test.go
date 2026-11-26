@@ -401,6 +401,24 @@ func TestCSRF(t *testing.T) {
 	delete(ts, "Origin")
 	expect(t, e.do(call{method: "POST", path: "/access/groups", body: api.Group{GroupID: "g2"}, conn: proxy, hdr: ts}), 200)
 
+	// tailscale on a non-default port: the browser's own origin passes
+	ts["Origin"] = "https://omarchyhq.tailf118d9.ts.net:8006"
+	expect(t, e.do(call{method: "POST", path: "/access/groups", body: api.Group{GroupID: "g4"}, conn: proxy, hdr: ts}), 200)
+	ts["Origin"] = "https://omarchyhq.tailf118d9.ts.net" // port dropped
+	expect(t, e.do(call{method: "POST", path: "/access/groups", body: api.Group{GroupID: "g5"}, conn: proxy, hdr: ts}), 403)
+
+	// WebSocket upgrades are GETs but get the Origin check (CSWSH)
+	ws := map[string]string{auth.HdrTSLogin: "ionutz.jr@gmail.com", "Upgrade": "websocket", "Connection": "Upgrade",
+		auth.HdrOrigin: "https://omarchyhq.tailf118d9.ts.net:8006", "Origin": "https://evil.example"}
+	expect(t, e.do(call{method: "GET", path: "/access/groups", conn: proxy, hdr: ws}), 403)
+	ws["Origin"] = "https://omarchyhq.tailf118d9.ts.net:8006"
+	expect(t, e.do(call{method: "GET", path: "/access/groups", conn: proxy, hdr: ws}), 200)
+	ws = map[string]string{"Upgrade": "websocket", "Connection": "Upgrade",
+		auth.HdrOrigin: "https://omarchyhq.tailf118d9.ts.net:8006", "Origin": "https://evil.example"}
+	expect(t, e.do(call{method: "GET", path: "/access/groups", conn: proxy, cookie: tk.Ticket, hdr: ws}), 403)
+	ws["Origin"] = "https://omarchyhq.tailf118d9.ts.net:8006"
+	expect(t, e.do(call{method: "GET", path: "/access/groups", conn: proxy, cookie: tk.Ticket, hdr: ws}), 200)
+
 	// token and peercred are exempt
 	expect(t, e.do(call{method: "POST", path: "/access/groups", body: api.Group{GroupID: "g3"}, conn: root}), 200)
 }

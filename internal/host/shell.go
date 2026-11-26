@@ -129,7 +129,10 @@ func (m *Module) shellWS(r *server.Request) (any, error) {
 	if !ok {
 		return fail(403, "invalid or expired console ticket")
 	}
-	c, err := websocket.Accept(r.W, r.HTTP, &websocket.AcceptOptions{Subprotocols: []string{"binary"}})
+	// The daemon's Host is "archmoxd", never the browser's, so the
+	// library's same-host check cannot pass; access.Authenticate has
+	// already matched Origin against the origin the proxy reported.
+	c, err := websocket.Accept(r.W, r.HTTP, &websocket.AcceptOptions{Subprotocols: []string{"binary"}, OriginPatterns: []string{"*"}})
 	if err != nil {
 		return nil, err
 	}

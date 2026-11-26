@@ -237,38 +237,41 @@ func TestPreflightRefused(t *testing.T) {
 	}
 }
 
+// realDaemon runs the real daemon server (access + system modules) with
+// the test process playing the archmox proxy user.
+func realDaemon(t *testing.T, path string) {
+	cfg := config.Defaults()
+	cfg.Node.Name = "n1"
+	cfg.Auth.Tailscale.Users = []config.TailscaleUserMapping{{Login: "ionutz.jr@gmail.com", Roles: []string{"Administrator"}, Path: "/"}}
+	acc := access.NewModule()
+	deps := &server.Deps{Config: cfg, Node: "n1", Store: store.NewMemory(), RBAC: acc, Apply: apply.NewRegistry(), Log: slog.New(slog.DiscardHandler)}
+	srv := server.New(deps, acc, system.NewModule(), acc)
+	srv.ProxyUID = os.Getuid() // the test process plays the archmox user
+	if err := srv.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go srv.ServeUnix(ctx, path)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("daemon socket did not appear")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestEndToEndTailscaleAdmin runs the real daemon server behind the proxy:
 // the mapped Tailscale login is Administrator; the same header through the
 // local HTTP listener is not trusted.
 func TestEndToEndTailscaleAdmin(t *testing.T) {
-	realDaemon := func(t *testing.T, path string) {
-		cfg := config.Defaults()
-		cfg.Node.Name = "n1"
-		cfg.Auth.Tailscale.Users = []config.TailscaleUserMapping{{Login: "ionutz.jr@gmail.com", Roles: []string{"Administrator"}, Path: "/"}}
-		acc := access.NewModule()
-		deps := &server.Deps{Config: cfg, Node: "n1", Store: store.NewMemory(), RBAC: acc, Apply: apply.NewRegistry(), Log: slog.New(slog.DiscardHandler)}
-		srv := server.New(deps, acc, system.NewModule(), acc)
-		srv.ProxyUID = os.Getuid() // the test process plays the archmox user
-		if err := srv.Init(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if err := srv.Start(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
-		go srv.ServeUnix(ctx, path)
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			if _, err := os.Stat(path); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("daemon socket did not appear")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
 	s := start(t, []int{os.Getuid()}, realDaemon)
 
 	code, _, b := get(t, unixClient(s.serveSock), "http://omarchyhq/api/v1/access/me", map[string]string{auth.TSHdrLogin: "ionutz.jr@gmail.com"})
@@ -291,5 +294,151 @@ func TestEndToEndTailscaleAdmin(t *testing.T) {
 	code, _, _ = get(t, unixClient(s.serveSock), "http://omarchyhq/api/v1/access/me", map[string]string{auth.TSHdrLogin: "ianisasd@gmail.com"})
 	if code != 403 {
 		t.Fatalf("unmapped user: %d", code)
+	}
+}
+
+// tsServe are the headers tailscale serve (1.104) sends to a unix-socket
+// backend for https://omarchyhq.tailf118d9.ts.net:8006: Host is rewritten
+// to "localhost", the host the browser used (with its port) is in
+// X-Forwarded-Host.
+func tsServe(extra map[string]string) map[string]string {
+	h := map[string]string{
+		"X-Forwarded-Host":  "omarchyhq.tailf118d9.ts.net:8006",
+		"X-Forwarded-Proto": "https",
+		"X-Forwarded-For":   "100.64.0.1",
+	}
+	for k, v := range extra {
+		h[k] = v
+	}
+	return h
+}
+
+func do(t *testing.T, c *http.Client, method, url, host string, hdr map[string]string) (int, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, nil)
+	if host != "" {
+		req.Host = host
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+// TestOriginBehindTailscaleServe: the reported origin is the scheme, host
+// and non-default port the browser used, taken from X-Forwarded-* only on
+// a trusted serve connection.
+func TestOriginBehindTailscaleServe(t *testing.T) {
+	s := start(t, []int{os.Getuid()}, fakeDaemon)
+	origin := func(c *http.Client, url, host string, hdr map[string]string) string {
+		t.Helper()
+		code, b := do(t, c, "GET", url, host, hdr)
+		if code != 200 {
+			t.Fatalf("%d %s", code, b)
+		}
+		return echoed(t, b).Get(auth.HdrOrigin)
+	}
+	serve := unixClient(s.serveSock)
+	for _, tc := range []struct {
+		name string
+		host string
+		hdr  map[string]string
+		want string
+	}{
+		{"serve https non-default port", "localhost", tsServe(nil), "https://omarchyhq.tailf118d9.ts.net:8006"},
+		{"serve https default port", "localhost", tsServe(map[string]string{"X-Forwarded-Host": "omarchyhq.tailf118d9.ts.net"}), "https://omarchyhq.tailf118d9.ts.net"},
+		{"serve --http", "localhost", map[string]string{"X-Forwarded-Host": "omarchyhq:8080"}, "http://omarchyhq:8080"},
+		{"serve case folded", "localhost", tsServe(map[string]string{"X-Forwarded-Host": "OmarchyHQ.tailf118d9.ts.net:8006"}), "https://omarchyhq.tailf118d9.ts.net:8006"},
+		{"serve no forwarded host", "omarchyhq.example.ts.net:8006", nil, "https://omarchyhq.example.ts.net:8006"},
+		{"serve bad forwarded host", "localhost", tsServe(map[string]string{"X-Forwarded-Host": "a.example, b.example"}), ""},
+		{"serve forwarded host with path", "localhost", tsServe(map[string]string{"X-Forwarded-Host": "evil.example/x"}), ""},
+	} {
+		if got := origin(serve, "http://x/api/v1/echo", tc.host, tc.hdr); got != tc.want {
+			t.Errorf("%s: origin %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// the local HTTP listener never trusts X-Forwarded-*
+	if got := origin(http.DefaultClient, "http://"+s.httpAddr+"/api/v1/echo", "", tsServe(nil)); got != "http://"+s.httpAddr {
+		t.Errorf("http listener: origin %q", got)
+	}
+}
+
+func TestOriginUntrustedServePeer(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("running as root")
+	}
+	s := start(t, proxy.DefaultServeUIDs, fakeDaemon)
+	code, b := do(t, unixClient(s.serveSock), "GET", "http://x/api/v1/echo", "localhost", tsServe(nil))
+	if code != 200 {
+		t.Fatal(code)
+	}
+	if got := echoed(t, b).Get(auth.HdrOrigin); got != "https://localhost" {
+		t.Fatalf("untrusted peer: forwarded host honoured: %q", got)
+	}
+}
+
+// TestEndToEndOriginNonDefaultPort is the browser console bug: behind
+// tailscale serve on :8006, unsafe requests and WebSocket upgrades with
+// the browser's own Origin pass; foreign origins (and the rewritten Host)
+// are refused.
+func TestEndToEndOriginNonDefaultPort(t *testing.T) {
+	s := start(t, []int{os.Getuid()}, realDaemon)
+	serve := unixClient(s.serveSock)
+	call := func(method, path, origin string, ws bool, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, "http://localhost"+path, strings.NewReader(body))
+		for k, v := range tsServe(map[string]string{auth.TSHdrLogin: "ionutz.jr@gmail.com", auth.HdrRequestedWith: "archmox"}) {
+			req.Header.Set(k, v)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if ws {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			req.Header.Set("Sec-WebSocket-Version", "13")
+			req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		}
+		resp, err := serve.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	const good = "https://omarchyhq.tailf118d9.ts.net:8006"
+	n := 0
+	post := func(origin string) (int, string) {
+		n++
+		return call("POST", "/api/v1/access/groups", origin, false, `{"groupid":"g`+string(rune('a'+n))+`"}`)
+	}
+	if code, b := post(good); code != 200 {
+		t.Fatalf("POST with the browser origin: %d %s", code, b)
+	}
+	for _, o := range []string{"https://evil.example", "https://omarchyhq.tailf118d9.ts.net", "https://localhost", "http://omarchyhq.tailf118d9.ts.net:8006", "https://omarchyhq.tailf118d9.ts.net:8007"} {
+		if code, b := post(o); code != 403 || !strings.Contains(b, "cross-origin") {
+			t.Errorf("POST with Origin %s: %d %s", o, code, b)
+		}
+	}
+	// WebSocket upgrades (GET, so no CSRF header) get the same check.
+	if code, b := call("GET", "/api/v1/access/me", good, true, ""); code != 200 {
+		t.Errorf("upgrade with the browser origin: %d %s", code, b)
+	}
+	if code, b := call("GET", "/api/v1/access/me", "https://evil.example", true, ""); code != 403 {
+		t.Errorf("upgrade with a foreign origin: %d %s", code, b)
+	}
+	// a plain GET is not origin-checked
+	if code, b := call("GET", "/api/v1/access/me", "https://evil.example", false, ""); code != 200 {
+		t.Errorf("GET with a foreign origin: %d %s", code, b)
 	}
 }

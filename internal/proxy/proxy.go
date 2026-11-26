@@ -83,6 +83,50 @@ func connContext(kind Kind, serveUIDs []int) func(context.Context, net.Conn) con
 	}
 }
 
+// browserOrigin is the scheme://host[:port] the browser used to reach the
+// proxy, or "" if it is unknown. tailscale serve rewrites Host to
+// "localhost" for unix-socket backends and reports the host the client
+// asked for (with any non-default port) in X-Forwarded-Host and TLS in
+// X-Forwarded-Proto; it sets both itself, overwriting client values, so
+// they are honoured only from a trusted peer on the serve socket.
+func browserOrigin(in *http.Request, m connMeta) string {
+	host := in.Host
+	scheme := "http"
+	if m.kind == KindServe {
+		scheme = "https" // tailscale serve terminates TLS
+		if m.trusted {
+			if fh := in.Header.Get("X-Forwarded-Host"); fh != "" {
+				host = fh
+				if in.Header.Get("X-Forwarded-Proto") != "https" {
+					scheme = "http" // tailscale serve --http
+				}
+			}
+		}
+	}
+	if !validHost(host) {
+		return ""
+	}
+	return scheme + "://" + strings.ToLower(host)
+}
+
+// validHost accepts host[:port] (DNS name, IPv4 or bracketed IPv6) and
+// nothing that could change the meaning of an origin (paths, userinfo,
+// lists).
+func validHost(h string) bool {
+	if h == "" || len(h) > 300 {
+		return false
+	}
+	for _, c := range h {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '.', c == '-', c == ':', c == '[', c == ']':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Handler builds the proxy handler. Whether identity headers are mapped is
 // decided per connection (see NewServer); a request without connection
 // metadata is never trusted.
@@ -100,12 +144,8 @@ func Handler(cfg *config.Config) http.Handler {
 				}
 			}
 			m := metaFrom(pr.In.Context())
-			scheme := "http"
-			if m.kind == KindServe {
-				scheme = "https" // tailscale serve terminates TLS
-			}
-			if pr.In.Host != "" {
-				pr.Out.Header.Set(auth.HdrOrigin, scheme+"://"+pr.In.Host)
+			if o := browserOrigin(pr.In, m); o != "" {
+				pr.Out.Header.Set(auth.HdrOrigin, o)
 			}
 			client := m.remote
 			if m.kind == KindServe && m.trusted {

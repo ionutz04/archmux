@@ -52,6 +52,13 @@ func unsafeMethod(r *http.Request) bool {
 	return true
 }
 
+// isWebSocket reports a WebSocket upgrade. Browsers send it as a GET
+// without CORS, so it gets the same Origin check as an unsafe method
+// (cross-site WebSocket hijacking).
+func isWebSocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
 // checkOrigin enforces that a browser Origin header, if present, equals
 // the origin the proxy was reached at. Direct socket clients have no
 // expected origin, so any Origin from them is refused.
@@ -144,6 +151,8 @@ func (m *Module) authTicket(ctx context.Context, r *http.Request, conn auth.Conn
 		if !m.verifyCSRF(ctx, userid, r.Header.Get(auth.HdrCSRF)) {
 			return auth.Principal{}, api.Forbidden("missing or invalid %s header", auth.HdrCSRF)
 		}
+	}
+	if unsafeMethod(r) || isWebSocket(r) {
 		if err := checkOrigin(r, conn); err != nil {
 			return auth.Principal{}, err
 		}
@@ -170,6 +179,8 @@ func (m *Module) authTailscale(ctx context.Context, r *http.Request, conn auth.C
 		if r.Header.Get(auth.HdrRequestedWith) != "archmox" {
 			return auth.Principal{}, api.Forbidden("unsafe requests need the header X-Requested-With: archmox")
 		}
+	}
+	if unsafeMethod(r) || isWebSocket(r) {
 		if err := checkOrigin(r, conn); err != nil {
 			return auth.Principal{}, err
 		}
