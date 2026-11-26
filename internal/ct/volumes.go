@@ -119,20 +119,23 @@ func (m *Module) withRootfs(ctx context.Context, v volSpec, fn func(dir string) 
 }
 
 // extractTemplate unpacks a rootfs tarball into dir. For unprivileged
-// containers tar runs inside a user namespace with the CT's id mapping
-// (lxc-usernsexec), so file owners and capabilities come out shifted.
+// containers tar runs as root of a new user namespace with the CT's id
+// mapping, so file owners and capabilities come out shifted.
 func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMap) error {
 	tarArgs := []string{"xpf", tmpl, "-C", dir, "--numeric-owner", "--xattrs",
 		"--xattrs-include=user.*", "--xattrs-include=security.capability", "--exclude=./dev/*"}
 	if im == nil {
 		return run(ctx, m.lxc.Run, "tar", tarArgs...)
 	}
-	args := []string{
-		"-m", fmt.Sprintf("u:0:%d:%d", im.UIDBase, im.Count),
-		"-m", fmt.Sprintf("g:0:%d:%d", im.GIDBase, im.Count),
-		"--", "tar",
+	ur, ok := m.lxc.Run.(UsernsRunner)
+	if !ok {
+		return fmt.Errorf("runner can't run commands in a user namespace")
 	}
-	return run(ctx, m.lxc.Run, "lxc-usernsexec", append(args, tarArgs...)...)
+	var out, errb strings.Builder
+	if err := ur.RunUserns(ctx, *im, &out, &errb, "tar", tarArgs...); err != nil {
+		return fmt.Errorf("tar (in user namespace %d:%d): %w: %s", im.UIDBase, im.GIDBase, err, lastLines(strings.TrimSpace(errb.String()), 5))
+	}
+	return nil
 }
 
 // hashPassword returns a SHA-512 crypt(3) hash (openssl passwd -6).

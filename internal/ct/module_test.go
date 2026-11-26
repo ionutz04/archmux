@@ -64,7 +64,7 @@ func (f *fakeRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io
 		f.states[id] = "FROZEN"
 	case "lxc-unfreeze":
 		f.states[id] = "RUNNING"
-	case "tar", "lxc-usernsexec":
+	case "tar":
 		dir := argAfter(args, "-C")
 		files := map[string]string{
 			"etc/os-release": "ID=debian\n", "etc/network/interfaces": "auto lo\n", "usr/sbin/ifup": "",
@@ -80,6 +80,13 @@ func (f *fakeRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io
 		io.WriteString(stdout, "$6$fake$hash\n")
 	}
 	return nil
+}
+
+func (f *fakeRunner) RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, fmt.Sprintf("userns %d:%d %s %s", im.UIDBase, im.GIDBase, name, strings.Join(args, " ")))
+	f.mu.Unlock()
+	return f.Run(ctx, nil, stdout, stderr, name, args...)
 }
 
 func (f *fakeRunner) state(id string) string {
@@ -308,7 +315,7 @@ func TestContainerLifecycle(t *testing.T) {
 		readFile(t, filepath.Join(root, "root/.ssh/authorized_keys")) != "ssh-ed25519 AAAA k\n" {
 		t.Fatal("rootfs setup incomplete")
 	}
-	if !h.runner.called("lxc-usernsexec -m u:0:196608:65536 -m g:0:196608:65536 -- tar xpf") {
+	if !h.runner.called("userns 196608:196608 tar xpf") {
 		t.Fatal("template not extracted in a user namespace")
 	}
 

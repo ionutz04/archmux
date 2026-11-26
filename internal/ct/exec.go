@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 // Runner executes host commands (lxc-*, tar, mkfs, ...). Tests replace it
@@ -23,6 +24,29 @@ func (ExecRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Wr
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	return cmd.Run()
+}
+
+// UsernsRunner runs a command as root of a new user namespace whose ids
+// 0..Count-1 map to the host range of im. The daemon is root, so the maps
+// are written directly (no newuidmap, no /etc/subuid lookup), unlike
+// lxc-usernsexec.
+type UsernsRunner interface {
+	RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error
+}
+
+func (ExecRunner) RunUserns(ctx context.Context, im idMap, stdout, stderr io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: im.UIDBase, Size: im.Count}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: im.GIDBase, Size: im.Count}},
+		Credential:  &syscall.Credential{Uid: 0, Gid: 0},
+		// setgroups is needed by tar to restore supplementary owners.
+		GidMappingsEnableSetgroups: true,
+	}
 	return cmd.Run()
 }
 
