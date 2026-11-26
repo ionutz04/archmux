@@ -189,6 +189,9 @@ func parseDomain(dom *Node) (*api.VMConfig, []string, error) {
 					note("disk %s maps to slot %s already in use; preserved", d.Child("target").Attr("dev"), slot)
 					continue
 				}
+				if strings.HasPrefix(slot, "scsi") && dc.Media != "cdrom" && scsiIOThread(devs) {
+					dc.IOThread = true
+				}
 				cfg.Disks[slot] = dc
 				if b := d.Child("boot"); b != nil {
 					o, _ := strconv.Atoi(b.Attr("order"))
@@ -340,6 +343,17 @@ func memKiB(n *Node) int64 {
 		m = 1
 	}
 	return int64(math.Round(float64(v) * m))
+}
+
+// scsiIOThread: SCSI disks use an IOThread when their virtio-scsi
+// controller has one (render puts it there, not on the disk).
+func scsiIOThread(devs *Node) bool {
+	for _, c := range devs.Children("controller") {
+		if c.Attr("type") == "scsi" && c.Child("driver").Attr("iothread") != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseDisk(d *Node) (slot string, dc api.DiskConfig, ok bool, why string) {

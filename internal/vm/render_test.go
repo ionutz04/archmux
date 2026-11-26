@@ -387,3 +387,47 @@ func TestXMLEscapes(t *testing.T) {
 		t.Errorf("escape round trip failed: %s", s)
 	}
 }
+
+// libvirt refuses iothread on a SCSI disk ("IOThreads not available for bus
+// scsi target sda") and any iothread reference without <iothreads>. The
+// wizard default (scsi0 + IO thread) failed live with exactly that.
+func TestRenderIOThreads(t *testing.T) {
+	cfg := &api.VMConfig{
+		VMID: 9002, Name: "amxtest-9002", Node: "testnode", OSType: "l26", Machine: "pc-q35-11.1", BIOS: "seabios",
+		CPU: api.CPUConfig{Sockets: 1, Cores: 1, Type: "host"}, Memory: api.MemoryConfig{SizeMiB: 512},
+		Disks: map[string]api.DiskConfig{
+			"scsi0":   {Volume: "teststore:9002/vm-9002-disk-0.qcow2", Format: "qcow2", IOThread: true},
+			"virtio1": {Volume: "teststore:9002/vm-9002-disk-1.qcow2", Format: "qcow2", IOThread: true},
+		},
+		Display: api.DisplayConfig{Type: "std", VNCListen: "socket"},
+		Boot:    api.BootConfig{Order: []string{"scsi0"}},
+		Libvirt: api.LibvirtBinding{DomainName: "vm-9002", UUID: "11111111-2222-3333-4444-666666666666"},
+	}
+	out, err := Render(cfg, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := out.Child("iothreads"); it == nil || strings.TrimSpace(it.Text) != "1" {
+		t.Fatalf("no <iothreads>1</iothreads>:\n%s", out)
+	}
+	devs := out.Child("devices")
+	for _, d := range devs.Children("disk") {
+		bus, it := d.Child("target").Attr("bus"), d.Child("driver").Attr("iothread")
+		if bus == "scsi" && it != "" {
+			t.Errorf("scsi disk carries iothread=%q (libvirt refuses it)", it)
+		}
+		if bus == "virtio" && it != "1" {
+			t.Errorf("virtio disk lost its iothread")
+		}
+	}
+	if c := findController(devs, "scsi"); c == nil || c.Child("driver").Attr("iothread") != "1" {
+		t.Fatalf("virtio-scsi controller has no iothread:\n%s", out)
+	}
+	back, _, err := parseDomain(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !back.Disks["scsi0"].IOThread || !back.Disks["virtio1"].IOThread {
+		t.Fatalf("round trip lost IOThread: %+v", back.Disks)
+	}
+}

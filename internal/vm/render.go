@@ -451,6 +451,7 @@ func Merge(base *Node, cfg *api.VMConfig, env *renderEnv) (*Node, error) {
 	if needsSCSI(cfg) && findController(devs, "scsi") == nil {
 		devs.InsertAfterLast(El("controller", "type", "scsi", "index", "0", "model", "virtio-scsi"), "controller", "disk", "emulator")
 	}
+	renderIOThreads(dom, devs, cfg)
 	if needsSATA(cfg) && machineIsI440(cfg.Machine) && findController(devs, "sata") == nil {
 		devs.InsertAfterLast(El("controller", "type", "sata", "index", "0"), "controller", "disk", "emulator")
 	}
@@ -654,6 +655,39 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
+// renderIOThreads gives the domain one IOThread when a disk asks for it:
+// virtio disks reference it directly, SCSI disks share it through the
+// virtio-scsi controller's <driver iothread='1'/>. Without <iothreads>
+// libvirt refuses the reference ("IOThreads not available for bus scsi").
+func renderIOThreads(dom, devs *Node, cfg *api.VMConfig) {
+	any, scsi := false, false
+	for slot, d := range cfg.Disks {
+		if d.IOThread && d.Media != "cdrom" {
+			any = true
+			if strings.HasPrefix(slot, "scsi") {
+				scsi = true
+			}
+		}
+	}
+	if c := findController(devs, "scsi"); c != nil && c.Attr("model") == "virtio-scsi" {
+		if scsi {
+			c.Ensure("driver").SetAttr("iothread", "1")
+		} else if drv := c.Child("driver"); drv != nil {
+			drv.DelAttr("iothread")
+			if len(drv.Attrs) == 0 && len(drv.Kids) == 0 {
+				c.RemoveNode(drv)
+			}
+		}
+	}
+	if any {
+		if it := dom.Child("iothreads"); it == nil {
+			dom.InsertAfterLast(El("iothreads").T("1"), "vcpu", "memoryBacking", "currentMemory", "memory")
+		} else if n, _ := strconv.Atoi(strings.TrimSpace(it.Text)); n < 1 {
+			it.Text = "1"
+		}
+	}
+}
+
 func needsSCSI(cfg *api.VMConfig) bool {
 	for s := range cfg.Disks {
 		if strings.HasPrefix(s, "scsi") {
@@ -831,7 +865,9 @@ func updateDisk(d *Node, dc api.DiskConfig, src diskSource) error {
 	}
 	setOrDel(drv, "discard", disc)
 	setOrDel(drv, "io", dc.AIO)
-	if dc.IOThread {
+	// libvirt takes a per-disk iothread only on virtio-blk; a SCSI disk gets
+	// it through its virtio-scsi controller (see renderIOThreads).
+	if dc.IOThread && d.Child("target").Attr("bus") == "virtio" {
 		drv.SetAttr("iothread", "1")
 	} else {
 		drv.DelAttr("iothread")
