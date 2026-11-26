@@ -17,6 +17,7 @@ Status: **design + skeleton**. Contracts are fixed. Implementation proceeds in p
 | [api/openapi.yaml](api/openapi.yaml) | REST API contract (`/api/v1`) |
 | [docs/WORKPLAN.md](docs/WORKPLAN.md) | Work packages, ownership rules, acceptance tests, open questions |
 | [skills/archmox-ansible/SKILL.md](skills/archmox-ansible/SKILL.md) | Agent skill: writing Ansible playbooks for archmox |
+| [skills/archmox-deploy/SKILL.md](skills/archmox-deploy/SKILL.md) | Agent skill: deploying, operating and upgrading archmox, adding nodes |
 
 ## Layout
 

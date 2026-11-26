@@ -99,6 +99,8 @@ package() {
   # Agent skill, for agents that look under /usr/share.
   install -d "$pkgdir/usr/share/archmox/skills"
   cp -r --no-preserve=mode,ownership "$s/skills/archmox-ansible" "$pkgdir/usr/share/archmox/skills/"
+  cp -r --no-preserve=mode,ownership "$s/skills/archmox-deploy" "$pkgdir/usr/share/archmox/skills/"
+  chmod 755 "$pkgdir"/usr/share/archmox/skills/archmox-deploy/scripts/*.sh
 
   install -Dm644 -t "$pkgdir/usr/share/doc/archmox" "$s/README.md" "$s"/docs/*.md
   install -Dm644 "$s/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
