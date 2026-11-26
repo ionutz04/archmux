@@ -32,7 +32,9 @@ import (
 
 	"archmox.dev/archmox/internal/access"
 	"archmox.dev/archmox/internal/adopt"
+	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/apply"
+	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/backup"
 	"archmox.dev/archmox/internal/cluster"
 	"archmox.dev/archmox/internal/config"
@@ -258,6 +260,23 @@ func buildServer(ctx context.Context, cfg *config.Config, st store.Store, log *s
 	if svc := clusterMod.Service(); svc != nil {
 		srv.Forward = svc.Forward
 	}
+	// /cluster/resources: live rows for local guests and storages, then
+	// the other members' rows; /cluster/tasks: the other members' tasks.
+	// The cluster node exists only after Init, so it is looked up per call.
+	sysMod.AddResourceSource(storageResources(cfg.Node.Name, storageMod.Local()))
+	sysMod.AddResourceSource(guestResources(st, cfg.Node.Name, vmMod.Driver(), ctMod.Driver()))
+	sysMod.SetClusterResourceSource(func(ctx context.Context, p auth.Principal) ([]api.Resource, error) {
+		if n := clusterMod.Node(); n != nil {
+			return n.RemoteResources(ctx, p)
+		}
+		return nil, nil
+	})
+	sysMod.SetClusterTaskSource(func(ctx context.Context, p auth.Principal) ([]api.Task, error) {
+		if n := clusterMod.Node(); n != nil {
+			return n.RemoteTasks(ctx, p)
+		}
+		return nil, nil
+	})
 	if err := srv.Init(ctx); err != nil {
 		closeFn()
 		return nil, nil, err

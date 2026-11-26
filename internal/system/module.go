@@ -23,6 +23,7 @@ type Module struct {
 
 	mu           sync.Mutex
 	sources      []ResourceSource
+	clusterRes   ClusterResourceSource
 	clusterTasks TaskSource
 	applyMu      sync.Mutex
 }

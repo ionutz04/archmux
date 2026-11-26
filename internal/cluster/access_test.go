@@ -4,6 +4,7 @@
 package cluster
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/auth"
+	"archmox.dev/archmox/internal/tasks"
 )
 
 // TestForwardingRealAccess runs cross-node forwarding with the real access
@@ -91,4 +93,60 @@ func TestForwardingRealAccess(t *testing.T) {
 	if code := n1.apiJSON("GET", "/nodes/n2/echo", nil, &out); code != 200 || out["user"] != "root@pam" || out["method"] != "cluster" {
 		t.Fatalf("root forwarded: %d %+v", code, out)
 	}
+}
+
+// TestClusterResourcesFanout: /cluster/resources and /cluster/tasks on one
+// member include the other members' rows (fetched as the caller, without
+// recursion), and an offline member shows up as an offline node row.
+func TestClusterResourcesFanout(t *testing.T) {
+	tc := newTestCluster(t)
+	n1 := tc.add(1)
+	n2 := tc.add(2)
+	tc.accept(n1, n2)
+	tc.waitMembers(n2, 2)
+
+	// A task on n2 appears in n1's /cluster/tasks.
+	upid, err := n2.tm.Start(context.Background(), tasks.Spec{Type: "fanouttest", ID: "x", User: "root@pam"}, func(context.Context, tasks.Logger) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	n2.waitTask(upid)
+	waitFor(t, "n2's task in n1's /cluster/tasks", 5*time.Second, func() bool {
+		var list []api.Task
+		if n1.apiJSON("GET", "/cluster/tasks", nil, &list) != 200 {
+			return false
+		}
+		for _, tk := range list {
+			if tk.UPID == upid && tk.Node == "n2" {
+				return true
+			}
+		}
+		return false
+	})
+	// Without a fan-out a member never lists another member's task twice.
+	var list []api.Task
+	n1.apiJSON("GET", "/cluster/tasks", nil, &list)
+	seen := 0
+	for _, tk := range list {
+		if tk.UPID == upid {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("task listed %d times", seen)
+	}
+
+	n2.close()
+	waitFor(t, "n2 offline in /cluster/resources", 10*time.Second, func() bool {
+		var rows []api.Resource
+		if n1.apiJSON("GET", "/cluster/resources", nil, &rows) != 200 {
+			return false
+		}
+		for _, r := range rows {
+			if r.ID == "node/n2" && r.Status == string(api.NodeOffline) {
+				return true
+			}
+		}
+		return false
+	})
 }

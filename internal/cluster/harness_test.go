@@ -27,6 +27,7 @@ import (
 	"archmox.dev/archmox/internal/config"
 	"archmox.dev/archmox/internal/events"
 	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/system"
 	"archmox.dev/archmox/internal/tailscale"
 	"archmox.dev/archmox/internal/tasks"
 )
@@ -294,12 +295,17 @@ func (n *testNode) start() {
 	}
 	deps := &server.Deps{Config: n.cfg, Node: n.name, Store: node.Store(), Tasks: n.tm, Events: n.bus, RBAC: n.rbac, Log: testLogger(n.t)}
 	mod := NewModule()
+	// The system module serves /cluster/resources and /cluster/tasks with
+	// the cluster fan-out wired as in cmd/archmoxd.
+	sys := system.NewModule()
+	sys.SetClusterResourceSource(node.RemoteResources)
+	sys.SetClusterTaskSource(node.RemoteTasks)
 	if n.realAccess {
 		am := access.NewModule()
 		deps.RBAC = am
-		n.srv = server.New(deps, am, am, mod, echoModule{})
+		n.srv = server.New(deps, am, am, sys, mod, echoModule{})
 	} else {
-		n.srv = server.New(deps, testAuth{}, mod, echoModule{})
+		n.srv = server.New(deps, testAuth{}, sys, mod, echoModule{})
 	}
 	n.srv.Forward = mod.Service().Forward
 	if err := n.srv.Init(ctx); err != nil {

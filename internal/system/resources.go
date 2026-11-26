@@ -31,6 +31,23 @@ func (m *Module) AddResourceSource(src ResourceSource) {
 	m.sources = append(m.sources, src)
 }
 
+// ClusterResourceSource contributes the rows of other cluster members to
+// GET /cluster/resources (WP-cluster fan-out hook). It runs as the
+// requesting principal; rows it returns replace store-derived rows with
+// the same ID.
+type ClusterResourceSource func(ctx context.Context, p auth.Principal) ([]api.Resource, error)
+
+func (m *Module) SetClusterResourceSource(src ClusterResourceSource) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.clusterRes = src
+}
+
+// fanoutAllowed reports whether the cluster sources run for this request:
+// not for requests that a member forwarded or fanned out to this node
+// (Method cluster), so the fan-out never recurses.
+func fanoutAllowed(p auth.Principal) bool { return p.Method != auth.MethodCluster }
+
 // TaskSource contributes tasks of other nodes to GET /cluster/tasks
 // (WP-cluster fan-out hook).
 type TaskSource func(ctx context.Context, p auth.Principal) ([]api.Task, error)
@@ -143,6 +160,10 @@ func (m *Module) clusterResources(req *server.Request) (any, error) {
 	}
 	m.mu.Lock()
 	sources := append([]ResourceSource(nil), m.sources...)
+	if cr := m.clusterRes; cr != nil && fanoutAllowed(req.Principal) {
+		p := req.Principal
+		sources = append(sources, func(ctx context.Context) ([]api.Resource, error) { return cr(ctx, p) })
+	}
 	m.mu.Unlock()
 	byID := map[string]int{}
 	for i, r := range rows {
@@ -200,7 +221,7 @@ func (m *Module) clusterTasksHandler(req *server.Request) (any, error) {
 	m.mu.Lock()
 	src := m.clusterTasks
 	m.mu.Unlock()
-	if src != nil {
+	if src != nil && fanoutAllowed(req.Principal) {
 		more, err := src(ctx, req.Principal)
 		if err != nil {
 			server.Logger(m.deps).Warn("cluster task source", "err", err)
