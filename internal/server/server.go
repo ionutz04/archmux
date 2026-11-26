@@ -48,6 +48,8 @@ type Server struct {
 	mux     *http.ServeMux
 	// ProxyUID is the uid of the "archmox" system user (tailscale-header trust).
 	ProxyUID int
+	// Ready, if set, is called once ServeUnix listens (sd_notify READY=1).
+	Ready func()
 	// Forward, if set, forwards NodeLocal routes for other nodes (WP-cluster).
 	Forward func(w http.ResponseWriter, r *http.Request, node string, p auth.Principal)
 }
@@ -158,6 +160,9 @@ func (s *Server) ServeUnix(ctx context.Context, path string) error {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
+	if s.Ready != nil {
+		s.Ready()
+	}
 	err = srv.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
