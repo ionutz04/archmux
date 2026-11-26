@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -263,7 +264,7 @@ func (h *realHarness) consoleSees(vmid int, mode, want string) {
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+tk.WSPath, &websocket.DialOptions{Subprotocols: []string{"binary"}})
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+tk.WSPath+"?vncticket="+url.QueryEscape(tk.Ticket), &websocket.DialOptions{Subprotocols: []string{"binary"}})
 	if err != nil {
 		h.t.Fatal(err)
 	}

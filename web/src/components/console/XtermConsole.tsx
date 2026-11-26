@@ -61,7 +61,8 @@ export default function XtermConsole({ target }: { target: TermTarget }) {
         term.open(host.current);
         fit.fit();
         cleanups.push(() => term.dispose());
-        const url = `${wsURL(ticket.ws_path || defaultWSPath(t))}?vncticket=${encodeURIComponent(ticket.ticket)}`;
+        const path = ticket.ws_path || defaultWSPath(t);
+        const url = `${wsURL(path)}${path.includes("?") ? "&" : "?"}vncticket=${encodeURIComponent(ticket.ticket)}`;
         ws = new WebSocket(url);
         ws.binaryType = "arraybuffer";
         const enc = new TextEncoder();

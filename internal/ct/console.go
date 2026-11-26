@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"sync"
@@ -110,7 +109,10 @@ func (m *Module) consoleTicket(r *server.Request) (any, error) {
 	tok := m.tickets.issue(r.Principal.ID(), vmid, req.Mode)
 	return ConsoleTicketResponse{
 		Ticket: tok,
-		WSPath: fmt.Sprintf("%s/nodes/%s/lxc/%d/termproxy/ws?vncticket=%s", server.Prefix, m.node, vmid, url.QueryEscape(tok)),
+		// Path only, like the VM and host consoles: clients append
+		// ?vncticket=<ticket> themselves (the UI did, and a path that already
+		// carried the query made the ticket unreadable).
+		WSPath: fmt.Sprintf("%s/nodes/%s/lxc/%d/termproxy/ws", server.Prefix, m.node, vmid),
 		User:   r.Principal.ID(),
 	}, nil
 }

@@ -592,3 +592,21 @@ func TestDisabledWithoutStorage(t *testing.T) {
 		t.Fatalf("list: %d %v", code, list)
 	}
 }
+
+// The UI appends ?vncticket=<ticket> to ws_path (as for VMs and the host
+// shell). A ws_path that already carried the query made every CT console
+// fail with "invalid or expired console ticket" (found live).
+func TestConsoleTicketWSPathHasNoQuery(t *testing.T) {
+	h := newHarness(t)
+	h.task("POST", "/nodes/n1/lxc", map[string]any{
+		"vmid": 9101, "hostname": "amxtest-9101", "ostemplate": "local:vztmpl/debian-13-default_amd64.tar.xz",
+		"rootfs": map[string]any{"volume": "local:1"},
+	})
+	var tk ConsoleTicketResponse
+	if code := h.do("POST", "/nodes/n1/lxc/9101/termproxy", map[string]any{"mode": "console"}, &tk); code != 200 {
+		t.Fatalf("ticket: %d", code)
+	}
+	if tk.Ticket == "" || strings.Contains(tk.WSPath, "?") || !strings.HasSuffix(tk.WSPath, "/nodes/n1/lxc/9101/termproxy/ws") {
+		t.Fatalf("ticket %+v", tk)
+	}
+}
