@@ -38,9 +38,22 @@ func BridgePTY(ctx context.Context, c *websocket.Conn, argv, env []string) error
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait(); cancel() }()
+	outDone := make(chan struct{})
+	go func() {
+		done <- cmd.Wait()
+		// Let the pty -> ws copy drain what the process wrote before it
+		// exited (the master read returns EIO once the slave is closed);
+		// cancelling right away would drop the last output. A leftover
+		// child holding the slave open is cut off after a short grace.
+		select {
+		case <-outDone:
+		case <-time.After(time.Second):
+		}
+		cancel()
+	}()
 
 	go func() { // pty -> ws
+		defer close(outDone)
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := master.Read(buf)
