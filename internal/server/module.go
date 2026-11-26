@@ -32,6 +32,11 @@ type Deps struct {
 	RBAC   auth.Checker
 	Apply  *apply.Registry
 	Log    *slog.Logger
+	// API is the complete API handler (routes under Prefix). The server
+	// sets it before any module Init runs, so a module that owns another
+	// listener (the cluster peer port, WP-cluster) can serve forwarded
+	// API requests in-process with the same auth, RBAC and encoding.
+	API http.Handler
 }
 
 // Module is a feature area (vm, ct, storage, network, cluster, access, ...).

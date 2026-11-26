@@ -56,6 +56,7 @@ func (s *Server) Routes() []Route { return s.routes }
 
 // Init initialises modules and builds the mux.
 func (s *Server) Init(ctx context.Context) error {
+	s.deps.API = s.mux
 	for _, m := range s.modules {
 		if err := m.Init(ctx, s.deps); err != nil {
 			return fmt.Errorf("module %s: %w", m.Name(), err)
