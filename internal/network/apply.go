@@ -218,7 +218,7 @@ func (m *Module) doApply(ctx context.Context, log tasks.Logger, id string, timeo
 	}
 	rec := applyRecord{ID: id, Snapshot: snap, BridgesBefore: bridgesOf(appliedConfigs(st))}
 	if timeout > 0 {
-		rec.RevertAt = time.Now().Add(timeout).UTC().Truncate(time.Second)
+		rec.RevertAt = time.Now().Add(timeout).UTC()
 	}
 	nmTimeout := time.Duration(0)
 	if timeout > 0 {

@@ -309,7 +309,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 	}
 	// Simulate a restart: a new module over the same store and state dir.
 	m2 := NewModuleWith(Options{Host: e.m.host, Libvirt: e.lv, Backend: e.be, Runner: e.ipt, StateDir: e.m.stateDir})
-	if err := m2.Init(context.Background(), &server.Deps{Node: "n1", Store: e.st, Tasks: e.tm}); err != nil {
+	if err := m2.Init(context.Background(), &server.Deps{Node: "n1", Store: e.st, Tasks: e.tm, Log: slog.New(slog.DiscardHandler)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m2.Start(context.Background()); err != nil {
