@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/raft"
 
+	"archmox.dev/archmox/internal/access"
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/config"
@@ -117,9 +118,7 @@ type testAuth struct{}
 func (testAuth) Authenticate(_ context.Context, r *http.Request, ci auth.ConnInfo) (auth.Principal, error) {
 	if ci.ClusterPeer != "" {
 		if h := r.Header.Get(auth.HdrForwarded); h != "" {
-			var p auth.Principal
-			if err := json.Unmarshal([]byte(h), &p); err == nil && p.UserID != "" {
-				p.Method = auth.MethodCluster
+			if p, err := auth.DecodeForwarded(h); err == nil {
 				return p, nil
 			}
 		}
@@ -133,6 +132,10 @@ func (testAuth) Authenticate(_ context.Context, r *http.Request, ci auth.ConnInf
 	}
 	return auth.Principal{}, api.Unauthorized("authentication required")
 }
+
+// rootForwarded is a well-formed forwarded-principal header for root@pam,
+// used to check that a spoofed header is never trusted.
+var rootForwarded, _ = auth.EncodeForwarded(auth.Principal{UserID: "root@pam"})
 
 // testRBAC allows root everything and the listed users everything else.
 type testRBAC struct{ allow map[string]bool }
@@ -198,6 +201,9 @@ type testNode struct {
 	http *httptest.Server // the node's API (as root over "peercred")
 	rbac testRBAC
 	stop context.CancelFunc
+	// realAccess wires the real access module (WP-auth) as authenticator
+	// and RBAC checker instead of testAuth/testRBAC.
+	realAccess bool
 }
 
 type testCluster struct {
@@ -205,6 +211,8 @@ type testCluster struct {
 	tn    *fakeTailnet
 	port  int
 	nodes []*testNode
+	// realAccess: nodes use the real access module (see testNode).
+	realAccess bool
 }
 
 func freePort(t *testing.T) int {
@@ -250,7 +258,7 @@ func (tc *testCluster) add(i int, opts ...nodeOpt) *testNode {
 	name := fmt.Sprintf("n%d", i)
 	ip := fmt.Sprintf("127.0.0.%d", i)
 	tc.tn.add(ip, name, config.DefaultDiscoveryTag)
-	n := &testNode{t: tc.t, name: name, ip: ip, dir: tc.t.TempDir(), tn: tc.tn, port: tc.port, rbac: testRBAC{allow: map[string]bool{"alice@pam": true}}}
+	n := &testNode{t: tc.t, name: name, ip: ip, dir: tc.t.TempDir(), tn: tc.tn, port: tc.port, rbac: testRBAC{allow: map[string]bool{"alice@pam": true}}, realAccess: tc.realAccess}
 	n.cfg = config.Defaults()
 	n.cfg.Node.Name = name
 	n.cfg.Paths.StateDir = n.dir
@@ -286,7 +294,13 @@ func (n *testNode) start() {
 	}
 	deps := &server.Deps{Config: n.cfg, Node: n.name, Store: node.Store(), Tasks: n.tm, Events: n.bus, RBAC: n.rbac, Log: testLogger(n.t)}
 	mod := NewModule()
-	n.srv = server.New(deps, testAuth{}, mod, echoModule{})
+	if n.realAccess {
+		am := access.NewModule()
+		deps.RBAC = am
+		n.srv = server.New(deps, am, am, mod, echoModule{})
+	} else {
+		n.srv = server.New(deps, testAuth{}, mod, echoModule{})
+	}
 	n.srv.Forward = mod.Service().Forward
 	if err := n.srv.Init(ctx); err != nil {
 		n.t.Fatal(err)

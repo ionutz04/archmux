@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"archmox.dev/archmox/internal/api"
+	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/store"
 )
 
@@ -524,11 +525,11 @@ func TestForwarding(t *testing.T) {
 		t.Fatalf("unknown node: %d %s", code, body)
 	}
 	// A client-supplied forwarded-principal header is not trusted locally.
-	if code, _ := n1.api("GET", "/nodes/n1/echo", nil, "X-Test-User", "bob@pam", "X-Archmox-Forwarded-Principal", `{"UserID":"root@pam"}`); code != 403 {
+	if code, _ := n1.api("GET", "/nodes/n1/echo", nil, "X-Test-User", "bob@pam", auth.HdrForwarded, rootForwarded); code != 403 {
 		t.Fatalf("header spoof locally: %d", code)
 	}
 	// and when forwarded, the real principal wins over a spoofed header.
-	if code, _ := n1.api("GET", "/nodes/n2/echo", nil, "X-Test-User", "bob@pam", "X-Archmox-Forwarded-Principal", `{"UserID":"root@pam"}`); code != 403 {
+	if code, _ := n1.api("GET", "/nodes/n2/echo", nil, "X-Test-User", "bob@pam", auth.HdrForwarded, rootForwarded); code != 403 {
 		t.Fatalf("header spoof forwarded: %d", code)
 	}
 

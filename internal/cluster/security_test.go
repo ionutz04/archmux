@@ -134,7 +134,7 @@ func TestSecurityJoinOfferNeedsMemberCert(t *testing.T) {
 	}
 	// member-only endpoints
 	for _, p := range []string{"/peer/v1/ping", "/peer/v1/store/index", "/api/v1/nodes/n2/echo"} {
-		if code, body := get(t, anonClient("127.0.0.1"), base+p, auth.HdrForwarded, `{"UserID":"root@pam"}`); code != 401 {
+		if code, body := get(t, anonClient("127.0.0.1"), base+p, auth.HdrForwarded, rootForwarded); code != 401 {
 			t.Fatalf("%s without member cert: %d %s", p, code, body)
 		}
 	}
@@ -227,7 +227,7 @@ func TestSecurityForwardedPrincipalNeedsMTLS(t *testing.T) {
 	tc.waitMembers(n2, 2)
 	base := "https://" + n2.node.addr
 	// member cert + header: accepted with the forwarded principal
-	code, body := get(t, n1.node.tr.memberClient(5*time.Second), base+"/api/v1/nodes/n2/echo", auth.HdrForwarded, `{"UserID":"root@pam"}`)
+	code, body := get(t, n1.node.tr.memberClient(5*time.Second), base+"/api/v1/nodes/n2/echo", auth.HdrForwarded, rootForwarded)
 	if code != 200 || !strings.Contains(body, `"method":"cluster"`) {
 		t.Fatalf("member forwarded: %d %s", code, body)
 	}
@@ -236,11 +236,11 @@ func TestSecurityForwardedPrincipalNeedsMTLS(t *testing.T) {
 		t.Fatalf("member without principal: %d", code)
 	}
 	// no cert + header: 401 and the header never reaches the API
-	if code, _ := get(t, anonClient("127.0.0.1"), base+"/api/v1/nodes/n2/echo", auth.HdrForwarded, `{"UserID":"root@pam"}`); code != 401 {
+	if code, _ := get(t, anonClient("127.0.0.1"), base+"/api/v1/nodes/n2/echo", auth.HdrForwarded, rootForwarded); code != 401 {
 		t.Fatalf("anon forwarded: %d", code)
 	}
 	// Over the ordinary API listener (no transport identity) the header is ignored.
-	if code, _ := n2.api("GET", "/nodes/n2/echo", nil, "X-Test-User", "bob@pam", auth.HdrForwarded, `{"UserID":"root@pam"}`); code != 403 {
+	if code, _ := n2.api("GET", "/nodes/n2/echo", nil, "X-Test-User", "bob@pam", auth.HdrForwarded, rootForwarded); code != 403 {
 		t.Fatalf("spoofed header on the API socket: %d", code)
 	}
 }

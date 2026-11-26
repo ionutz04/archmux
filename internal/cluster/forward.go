@@ -30,7 +30,7 @@ func (n *Node) Forward(w http.ResponseWriter, r *http.Request, node string, p au
 		writeProblem(w, api.NotFound("node %s is not a cluster member", node))
 		return
 	}
-	pj, err := json.Marshal(p)
+	pj, err := auth.EncodeForwarded(p)
 	if err != nil {
 		writeProblem(w, api.AsError(err))
 		return
@@ -41,7 +41,7 @@ func (n *Node) Forward(w http.ResponseWriter, r *http.Request, node string, p au
 			pr.SetURL(target)
 			pr.Out.Host = d.Addr
 			pr.Out.Header.Del(auth.HdrForwarded)
-			pr.Out.Header.Set(auth.HdrForwarded, string(pj))
+			pr.Out.Header.Set(auth.HdrForwarded, pj)
 			pr.Out.Header.Set("X-Archmox-Forwarded-By", n.id.Name)
 		},
 		Transport:     n.memberHTTP.Transport,
@@ -71,7 +71,7 @@ func (n *Node) Fanout(ctx context.Context, p auth.Principal, path string, timeou
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
-	pj, _ := json.Marshal(p)
+	pj, _ := auth.EncodeForwarded(p)
 	docs := n.memberDocs()
 	out := make([]FanoutResult, len(docs))
 	var wg sync.WaitGroup
@@ -87,7 +87,7 @@ func (n *Node) Fanout(ctx context.Context, p auth.Principal, path string, timeou
 				out[i].Err = err
 				return
 			}
-			req.Header.Set(auth.HdrForwarded, string(pj))
+			req.Header.Set(auth.HdrForwarded, pj)
 			req.Header.Set("Accept", "application/json")
 			resp, err := n.memberHTTP.Do(req)
 			if err != nil {

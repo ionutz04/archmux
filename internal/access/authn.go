@@ -6,7 +6,6 @@ package access
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"os/user"
@@ -71,15 +70,10 @@ func checkOrigin(r *http.Request, conn auth.ConnInfo) error {
 }
 
 func (m *Module) authForwarded(h string) (auth.Principal, error) {
-	b, err := base64.RawURLEncoding.DecodeString(h)
+	p, err := auth.DecodeForwarded(h)
 	if err != nil {
 		return auth.Principal{}, api.Unauthorized("invalid forwarded principal")
 	}
-	var p auth.Principal
-	if err := json.Unmarshal(b, &p); err != nil || p.UserID == "" {
-		return auth.Principal{}, api.Unauthorized("invalid forwarded principal")
-	}
-	p.Method = auth.MethodCluster
 	return p, nil
 }
 
