@@ -503,6 +503,17 @@ func (m *Module) Ruleset(ctx context.Context) (api.FirewallRuleset, error) {
 	return api.FirewallRuleset{Enabled: on, Loaded: m.tablesPresent(ctx), Script: script}, nil
 }
 
+// onlyJournalMarkers reports whether journalctl printed nothing but its
+// "-- ... --" marker lines.
+func onlyJournalMarkers(out []byte) bool {
+	for _, l := range strings.Split(string(out), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "-- ") {
+			return false
+		}
+	}
+	return true
+}
+
 // Log returns the most recent firewall log lines from the kernel journal.
 func (m *Module) Log(ctx context.Context, limit int) ([]string, error) {
 	if limit <= 0 || limit > 10000 {
@@ -510,8 +521,9 @@ func (m *Module) Log(ctx context.Context, limit int) ([]string, error) {
 	}
 	out, err := m.run.Run(ctx, nil, "journalctl", "-k", "-o", "short-iso", "--no-pager", "-n", fmt.Sprint(limit), "--grep", LogPrefix)
 	if err != nil {
-		// journalctl exits 1 when nothing matches
-		if strings.Contains(err.Error(), "exit status 1") && len(out) == 0 {
+		// journalctl --grep exits 1 when nothing matches, printing only
+		// "-- No entries --" (or nothing at all).
+		if strings.Contains(err.Error(), "exit status 1") && onlyJournalMarkers(out) {
 			return []string{}, nil
 		}
 		return nil, err

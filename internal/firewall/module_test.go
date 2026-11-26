@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -253,5 +254,32 @@ func TestFirewallOffByConfig(t *testing.T) {
 	e.call("GET", "/nodes/n1/firewall/ruleset", nil, &rs)
 	if rs.Enabled || rs.Loaded {
 		t.Fatalf("ruleset: %+v", rs)
+	}
+}
+
+// noMatchRunner answers journalctl like a real system without matches:
+// "-- No entries --" on stdout and exit status 1.
+type noMatchRunner struct{ fakeNft }
+
+func (f *noMatchRunner) Run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	if name == "journalctl" {
+		return []byte("-- No entries --\n"), errors.New("journalctl -k --grep archmox-fw:: exit status 1: ")
+	}
+	return f.fakeNft.Run(ctx, stdin, name, args...)
+}
+
+func TestLogNoEntriesIsEmptyNotError(t *testing.T) {
+	m := NewModuleWith(Options{Table: "archmox_test", Runner: &noMatchRunner{}})
+	acc := access.NewModule()
+	srv := server.New(&server.Deps{Node: "n1", Store: store.NewMemory(), RBAC: acc}, acc, m)
+	if err := srv.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := m.Log(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("Log with no matches: %v (want empty list)", err)
+	}
+	if len(lines) != 0 {
+		t.Fatalf("lines = %q, want none", lines)
 	}
 }
