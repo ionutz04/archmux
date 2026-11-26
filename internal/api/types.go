@@ -9,6 +9,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -57,6 +58,11 @@ const (
 	ManagedByAPI    = ""
 	ManagedByConfig = "config"
 	ManagedByAdopt  = "adopt"
+	// ManagedByTailscale marks users and ACL entries generated from
+	// auth.tailscale.users. They are re-synced (and removed when their
+	// mapping disappears) at start and on reload, independent of
+	// resources.prune.
+	ManagedByTailscale = "tailscale"
 )
 
 // ---------------------------------------------------------------- VMs
@@ -643,6 +649,32 @@ type Resource struct {
 	Lock     string   `json:"lock,omitempty"`
 }
 
+// ClusterOptions are the datacenter-wide options (GET/PUT /cluster/options,
+// store /cluster/options).
+type ClusterOptions struct {
+	Keyboard  string         `json:"keyboard,omitempty"`
+	Console   string         `json:"console,omitempty"` // novnc | xtermjs
+	MACPrefix string         `json:"mac_prefix,omitempty"`
+	NextID    *NextIDRange   `json:"next_id,omitempty"`
+	TagStyle  map[string]any `json:"tag_style,omitempty"`
+	EmailFrom string         `json:"email_from,omitempty"`
+	Digest    string         `json:"digest,omitempty"`
+}
+
+type NextIDRange struct {
+	Lower int `json:"lower"`
+	Upper int `json:"upper"`
+}
+
+// Updated is the body of PUT responses ("Updated" in the OpenAPI file).
+type Updated struct {
+	Changed bool   `json:"changed"`
+	Digest  string `json:"digest,omitempty"`
+}
+
+// Digest formats a store revision as the API digest.
+func Digest(rev uint64) string { return fmt.Sprintf("%x", rev) }
+
 // GuestIndexEntry is the cluster-wide VMID reservation (store /cluster/vmids/<vmid>).
 type GuestIndexEntry struct {
 	VMID VMID      `json:"vmid"`
@@ -680,6 +712,18 @@ type Role struct {
 	Privs     []string `json:"privs"`
 	Builtin   bool     `json:"builtin"`
 	ManagedBy string   `json:"managed_by,omitempty"`
+}
+
+// Pool groups guests and storages for delegation: an ACL entry on
+// /pool/<poolid> also applies to /vms/<vmid> of every member guest and to
+// /storage/<id> of every member storage (Proxmox semantics).
+type Pool struct {
+	PoolID    string   `json:"poolid"`
+	Comment   string   `json:"comment,omitempty"`
+	VMs       []VMID   `json:"vms,omitempty"`
+	Storage   []string `json:"storage,omitempty"`
+	ManagedBy string   `json:"managed_by,omitempty"`
+	Digest    string   `json:"digest,omitempty"`
 }
 
 type ACLSubjectType string
@@ -898,6 +942,7 @@ type ApplyRequest struct {
 	VMs        []VMConfig      `json:"vms,omitempty"`
 	CTs        []CTConfig      `json:"cts,omitempty"`
 	BackupJobs []BackupJob     `json:"backup_jobs,omitempty"`
+	Pools      []Pool          `json:"pools,omitempty"`
 }
 
 type ApplyChange struct {

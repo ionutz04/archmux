@@ -77,6 +77,10 @@ type Config struct {
 	// because Load decodes this section separately (JSON field names of
 	// api.ApplyRequest); the file key is still "resources".
 	Resources *api.ApplyRequest `yaml:"-" json:"resources,omitempty"`
+	// ResourcesJSON is the same section as JSON, exactly as written (with
+	// "owner" filled in). The apply engine uses it because field presence
+	// matters: a field omitted from a desired object is left unchanged.
+	ResourcesJSON json.RawMessage `yaml:"-" json:"-"`
 }
 
 type NodeConfig struct {
@@ -292,11 +296,12 @@ func Parse(data []byte) (*Config, error) {
 	}
 	c := fc.Config
 	if fc.Resources.Kind != 0 && !(fc.Resources.Kind == yaml.ScalarNode && fc.Resources.Tag == "!!null") {
-		res, err := decodeResources(&fc.Resources)
+		res, raw, err := decodeResources(&fc.Resources)
 		if err != nil {
 			return nil, err
 		}
 		c.Resources = res
+		c.ResourcesJSON = raw
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -306,28 +311,34 @@ func Parse(data []byte) (*Config, error) {
 
 // decodeResources converts the YAML node to JSON and decodes it strictly
 // into api.ApplyRequest. Owner defaults to api.ManagedByConfig.
-func decodeResources(n *yaml.Node) (*api.ApplyRequest, error) {
+func decodeResources(n *yaml.Node) (*api.ApplyRequest, json.RawMessage, error) {
 	var generic any
 	if err := n.Decode(&generic); err != nil {
-		return nil, fmt.Errorf("resources: %w", err)
+		return nil, nil, fmt.Errorf("resources: %w", err)
 	}
 	js, err := json.Marshal(generic)
 	if err != nil {
-		return nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
+		return nil, nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
 	}
 	var req api.ApplyRequest
 	dec := json.NewDecoder(bytes.NewReader(js))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
+		return nil, nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
+	}
+	if req.DryRun {
+		return nil, nil, fmt.Errorf("resources (line %d): dry_run is not allowed in the config file", n.Line)
 	}
 	if req.Owner == "" {
 		req.Owner = api.ManagedByConfig
+		if m, ok := generic.(map[string]any); ok {
+			m["owner"] = api.ManagedByConfig
+			if js, err = json.Marshal(m); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
-	if req.DryRun {
-		return nil, fmt.Errorf("resources (line %d): dry_run is not allowed in the config file", n.Line)
-	}
-	return &req, nil
+	return &req, js, nil
 }
 
 // Validate checks semantic constraints. It returns *api.Error with Fields set.

@@ -32,7 +32,8 @@ const (
 	CodeNodeOffline  = "node_offline"  // forwarding target unreachable
 	CodeNotSupported = "not_supported" // storage/backend lacks the feature
 	CodeInternal     = "internal"
-	CodeUnavailable  = "unavailable" // dependency (libvirt, tailscaled) down
+	CodeUnavailable  = "unavailable"  // dependency (libvirt, tailscaled) down
+	CodeRateLimited  = "rate_limited" // too many failed logins (429)
 )
 
 func Errorf(status int, code, format string, args ...any) *Error {
@@ -69,6 +70,10 @@ func NotSupported(format string, args ...any) *Error {
 
 func Unavailable(format string, args ...any) *Error {
 	return Errorf(http.StatusServiceUnavailable, CodeUnavailable, format, args...)
+}
+
+func RateLimited(format string, args ...any) *Error {
+	return Errorf(http.StatusTooManyRequests, CodeRateLimited, format, args...)
 }
 
 // Validation builds a 422 with per-field messages.

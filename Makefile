@@ -5,7 +5,7 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS   := -X archmox.dev/archmox/internal/version.Version=$(VERSION) -X archmox.dev/archmox/internal/version.Commit=$(COMMIT)
 GOTAGS    ?=
 
-.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes run-dev run-proxy-dev pkg clean openapi-check
+.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes route-drift run-dev run-proxy-dev pkg clean openapi-check
 
 all: build
 
@@ -23,7 +23,7 @@ test-integration:
 	ARCHMOX_IT=1 $(GO) test -tags integration ./...
 
 test-root:
-	sudo -E ARCHMOX_IT=1 $(GO) test -tags 'integration root' ./...
+	sudo -E ARCHMOX_IT=1 $(GO) test -tags 'integration root pam' ./...
 
 test-race:
 	$(GO) test -race ./...
@@ -43,6 +43,10 @@ fmt:
 
 routes: build
 	./bin/archmoxd routes
+
+# Routes implemented but missing from api/openapi.yaml are errors.
+route-drift:
+	scripts/route-drift.sh --quiet
 
 openapi-check:
 	python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml'))" && echo "openapi.yaml parses"

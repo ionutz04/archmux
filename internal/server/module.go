@@ -76,6 +76,19 @@ type Route struct {
 	Raw bool
 	// Summary is used for the generated route list / docs drift check.
 	Summary string
+	// Public routes run without a valid credential (login, realm list).
+	// Authentication is still attempted; on failure the handler sees an
+	// empty Principal (UserID == "").
+	Public bool
+}
+
+// Reloader is implemented by modules that react to a configuration reload
+// (SIGHUP / `systemctl reload archmoxd`). cfg is the newly loaded and
+// validated config. Deps.Config is NOT swapped (other goroutines read it
+// without locks); a module that supports reload keeps its own copy of the
+// settings it re-reads. Node-local keys (paths, listen, node) need a restart.
+type Reloader interface {
+	Reload(ctx context.Context, cfg *config.Config) error
 }
 
 type Router interface {
