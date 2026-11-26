@@ -90,6 +90,31 @@ func (r *reconciler) Plan(ctx context.Context, desired []json.RawMessage, owner 
 	return changes, nil
 }
 
+// keepAllocatedSlots: in a declarative object a disk volume "<storage>:<GiB>"
+// (or ":0" with import_from) only allocates when the slot is new. For a slot
+// that already exists the current volume, size and format stay, so a second
+// run is a no-op instead of "disks.virtio0: size must be > 0" or a
+// re-allocation (found live with ansible playbooks/vms.yml).
+func keepAllocatedSlots(cur, next *api.VMConfig) {
+	for slot, d := range next.Disks {
+		old, had := cur.Disks[slot]
+		if !had || old.Volume == "" || old.Volume == "none" {
+			continue
+		}
+		if _, _, ok := parseAllocVolume(d.Volume); !ok {
+			continue
+		}
+		if _, _, oldAlloc := parseAllocVolume(old.Volume); oldAlloc {
+			continue
+		}
+		d.Volume, d.SizeB = old.Volume, old.SizeB
+		if d.Format == "" {
+			d.Format = old.Format
+		}
+		next.Disks[slot] = d
+	}
+}
+
 // diff computes field changes of a partial desired object against cur.
 func (r *reconciler) diff(cur *api.VMConfig, d desiredVM) (map[string]string, bool, error) {
 	b, _ := json.Marshal(d.raw)
@@ -102,6 +127,7 @@ func (r *reconciler) diff(cur *api.VMConfig, d desiredVM) (map[string]string, bo
 	if err != nil {
 		return nil, false, err
 	}
+	keepAllocatedSlots(cur, next)
 	next.ManagedBy = cur.ManagedBy
 	applyDefaults(next)
 	curMap, nextMap := toMap(cur), toMap(next)
@@ -166,6 +192,7 @@ func (r *reconciler) Apply(ctx context.Context, changes []api.ApplyChange, desir
 			if err != nil {
 				return err
 			}
+			keepAllocatedSlots(cur, next)
 			next.ManagedBy = owner
 			applyDefaults(next)
 			if err := validateConfig(next); err != nil {

@@ -188,3 +188,31 @@ func TestGuestStatusMapping(t *testing.T) {
 		t.Error("state mapping")
 	}
 }
+
+// Re-applying the object that created a VM ("virtio0: <storage>:0" with
+// import_from, or "<storage>:<GiB>") must be a no-op, not a new allocation
+// ("disks.virtio0: size must be > 0", found live on the second Ansible run).
+func TestReconcileKeepsAllocatedSlots(t *testing.T) {
+	cur := &api.VMConfig{VMID: 9010, Name: "amxtest-ans1", OSType: "l26", Machine: "pc-q35-11.1",
+		CPU: api.CPUConfig{Sockets: 1, Cores: 2, Type: "host"}, Memory: api.MemoryConfig{SizeMiB: 2048},
+		Disks: map[string]api.DiskConfig{
+			"virtio0": {Volume: "amxtest2:9010/vm-9010-disk-0.qcow2", Format: "qcow2", SizeB: 3 << 30, Discard: true},
+			"scsi0":   {Volume: "amxtest2:9010/vm-9010-cloudinit.raw", Media: "cdrom", Format: "raw"},
+		}}
+	applyDefaults(cur)
+	r := &reconciler{m: &Module{}}
+	raw := map[string]json.RawMessage{"name": json.RawMessage(`"amxtest-ans1"`), "disks": json.RawMessage(`{"virtio0":{"volume":"amxtest2:0","discard":true}}`)}
+	fields, _, err := r.diff(cur, desiredVM{vmid: 9010, raw: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fields) != 0 {
+		t.Fatalf("re-apply must be a no-op, got %v", fields)
+	}
+	// A new slot still allocates.
+	raw["disks"] = json.RawMessage(`{"virtio1":{"volume":"amxtest2:1"}}`)
+	fields, _, _ = r.diff(cur, desiredVM{vmid: 9010, raw: raw})
+	if _, ok := fields["disks.virtio1.volume"]; !ok && len(fields) == 0 {
+		t.Fatalf("new slot not planned: %v", fields)
+	}
+}
