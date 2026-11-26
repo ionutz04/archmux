@@ -1,0 +1,144 @@
+==> 50-archmox-amxtbond0-port-amxtest1.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtest1
+
+[Network]
+Bond=amxtbond0
+
+==> 50-archmox-amxtbond0-port-amxtest2.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtest2
+
+[Network]
+Bond=amxtbond0
+
+==> 50-archmox-amxtbond0.netdev <==
+# Managed by archmox. Do not edit; changes are overwritten.
+# archmox-config: {"id":"amxtbond0","node":"","type":"bond","autostart":true,"slaves":["amxtest1","amxtest2"],"bond_mode":"active-backup","active":false}
+
+[NetDev]
+Name=amxtbond0
+Kind=bond
+
+[Bond]
+Mode=active-backup
+MIIMonitorSec=100ms
+
+==> 50-archmox-amxtbond0.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtbond0
+
+[Network]
+Bridge=amxtbr1
+
+==> 50-archmox-amxtbr0.20.netdev <==
+# Managed by archmox. Do not edit; changes are overwritten.
+# archmox-config: {"id":"amxtbr0.20","node":"","type":"vlan","autostart":true,"vlan_raw_device":"amxtbr0","vlan_id":20,"method":"dhcp","cidr6":"fd00:20::1/64","active":false}
+
+[NetDev]
+Name=amxtbr0.20
+Kind=vlan
+
+[VLAN]
+Id=20
+
+==> 50-archmox-amxtbr0.20.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtbr0.20
+
+[Network]
+ConfigureWithoutCarrier=yes
+DHCP=yes
+
+[DHCPv4]
+UseGateway=no
+
+==> 50-archmox-amxtbr0.netdev <==
+# Managed by archmox. Do not edit; changes are overwritten.
+# archmox-config: {"id":"amxtbr0","node":"","type":"bridge","autostart":true,"method":"static","cidr":"10.250.0.1/24","active":false}
+
+[NetDev]
+Name=amxtbr0
+Kind=bridge
+
+[Bridge]
+STP=no
+
+==> 50-archmox-amxtbr0.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtbr0
+
+[Network]
+ConfigureWithoutCarrier=yes
+Address=10.250.0.1/24
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+VLAN=amxtbr0.20
+
+==> 50-archmox-amxtbr1.netdev <==
+# Managed by archmox. Do not edit; changes are overwritten.
+# archmox-config: {"id":"amxtbr1","node":"","type":"bridge","autostart":true,"bridge_ports":["amxtbond0"],"vlan_aware":true,"mtu":9000,"active":false}
+
+[NetDev]
+Name=amxtbr1
+Kind=bridge
+MTUBytes=9000
+
+[Bridge]
+STP=no
+VLANFiltering=yes
+
+==> 50-archmox-amxtbr1.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtbr1
+
+[Network]
+ConfigureWithoutCarrier=yes
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+==> 50-archmox-amxtbr2-port-amxtest3.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtest3
+
+[Network]
+Bridge=amxtbr2
+
+==> 50-archmox-amxtbr2.netdev <==
+# Managed by archmox. Do not edit; changes are overwritten.
+# archmox-config: {"id":"amxtbr2","node":"","type":"bridge","autostart":false,"bridge_ports":["amxtest3"],"method":"static","cidr":"10.250.2.1/24","gateway":"10.250.2.254","active":false}
+
+[NetDev]
+Name=amxtbr2
+Kind=bridge
+
+[Bridge]
+STP=no
+
+==> 50-archmox-amxtbr2.network <==
+# Managed by archmox. Do not edit; changes are overwritten.
+
+[Match]
+Name=amxtbr2
+
+[Network]
+ConfigureWithoutCarrier=yes
+Address=10.250.2.1/24
+Gateway=10.250.2.254
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+

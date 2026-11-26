@@ -1,0 +1,12 @@
+<network>
+  <name>amxtest0</name>
+  <metadata>
+    <archmox:network xmlns:archmox='https://archmox.dev/xmlns/network/1' created='true'/>
+  </metadata>
+  <bridge name='amxtbr5' stp='on' delay='0'/>
+  <ip address='10.250.5.1' prefix='24'>
+    <dhcp>
+      <range start='10.250.5.10' end='10.250.5.99'/>
+    </dhcp>
+  </ip>
+</network>

@@ -1,0 +1,226 @@
+[
+  {
+    "id": "archmox-amxtbond0",
+    "iface": "amxtbond0",
+    "settings": {
+      "bond": {
+        "options": {
+          "miimon": "100",
+          "mode": "active-backup"
+        }
+      },
+      "connection": {
+        "autoconnect": true,
+        "autoconnect-slaves": 1,
+        "id": "archmox-amxtbond0",
+        "interface-name": "amxtbond0",
+        "master": "amxtbr1",
+        "slave-type": "bridge",
+        "type": "bond"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.config": "{\"id\":\"amxtbond0\",\"node\":\"\",\"type\":\"bond\",\"autostart\":true,\"slaves\":[\"amxtest1\",\"amxtest2\"],\"bond_mode\":\"active-backup\",\"active\":false}",
+          "dev.archmox.hash": "447fba272185e85009dfc13c"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbond0-port-amxtest1",
+    "iface": "amxtest1",
+    "port": true,
+    "settings": {
+      "connection": {
+        "autoconnect": true,
+        "id": "archmox-amxtbond0-port-amxtest1",
+        "interface-name": "amxtest1",
+        "master": "amxtbond0",
+        "slave-type": "bond",
+        "type": "dummy"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.hash": "98816632c535acf5adfafbe9",
+          "dev.archmox.owner": "amxtbond0"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbond0-port-amxtest2",
+    "iface": "amxtest2",
+    "port": true,
+    "settings": {
+      "connection": {
+        "autoconnect": true,
+        "id": "archmox-amxtbond0-port-amxtest2",
+        "interface-name": "amxtest2",
+        "master": "amxtbond0",
+        "slave-type": "bond",
+        "type": "dummy"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.hash": "9a309a089a26242b57046131",
+          "dev.archmox.owner": "amxtbond0"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbr0",
+    "iface": "amxtbr0",
+    "settings": {
+      "bridge": {
+        "stp": false,
+        "vlan-filtering": false
+      },
+      "connection": {
+        "autoconnect": true,
+        "autoconnect-slaves": 1,
+        "id": "archmox-amxtbr0",
+        "interface-name": "amxtbr0",
+        "type": "bridge"
+      },
+      "ipv4": {
+        "address-data": [
+          {
+            "address": "10.250.0.1",
+            "prefix": 24
+          }
+        ],
+        "method": "manual",
+        "never-default": true
+      },
+      "ipv6": {
+        "method": "disabled"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.config": "{\"id\":\"amxtbr0\",\"node\":\"\",\"type\":\"bridge\",\"autostart\":true,\"method\":\"static\",\"cidr\":\"10.250.0.1/24\",\"active\":false}",
+          "dev.archmox.hash": "174b19208523da195b0c674e"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbr0.20",
+    "iface": "amxtbr0.20",
+    "settings": {
+      "connection": {
+        "autoconnect": true,
+        "id": "archmox-amxtbr0.20",
+        "interface-name": "amxtbr0.20",
+        "type": "vlan"
+      },
+      "ipv4": {
+        "method": "auto",
+        "never-default": true
+      },
+      "ipv6": {
+        "method": "auto",
+        "never-default": true
+      },
+      "user": {
+        "data": {
+          "dev.archmox.config": "{\"id\":\"amxtbr0.20\",\"node\":\"\",\"type\":\"vlan\",\"autostart\":true,\"vlan_raw_device\":\"amxtbr0\",\"vlan_id\":20,\"method\":\"dhcp\",\"cidr6\":\"fd00:20::1/64\",\"active\":false}",
+          "dev.archmox.hash": "6a5b5dd19598da7d9d9f7e4d"
+        }
+      },
+      "vlan": {
+        "id": 20,
+        "parent": "amxtbr0"
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbr1",
+    "iface": "amxtbr1",
+    "settings": {
+      "802-3-ethernet": {
+        "mtu": 9000
+      },
+      "bridge": {
+        "stp": false,
+        "vlan-filtering": true
+      },
+      "connection": {
+        "autoconnect": true,
+        "autoconnect-slaves": 1,
+        "id": "archmox-amxtbr1",
+        "interface-name": "amxtbr1",
+        "type": "bridge"
+      },
+      "ipv4": {
+        "method": "disabled"
+      },
+      "ipv6": {
+        "method": "disabled"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.config": "{\"id\":\"amxtbr1\",\"node\":\"\",\"type\":\"bridge\",\"autostart\":true,\"bridge_ports\":[\"amxtbond0\"],\"vlan_aware\":true,\"mtu\":9000,\"active\":false}",
+          "dev.archmox.hash": "79b7e1b0fcce310a2fc59c31"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbr2",
+    "iface": "amxtbr2",
+    "settings": {
+      "bridge": {
+        "stp": false,
+        "vlan-filtering": false
+      },
+      "connection": {
+        "autoconnect": false,
+        "autoconnect-slaves": 1,
+        "id": "archmox-amxtbr2",
+        "interface-name": "amxtbr2",
+        "type": "bridge"
+      },
+      "ipv4": {
+        "address-data": [
+          {
+            "address": "10.250.2.1",
+            "prefix": 24
+          }
+        ],
+        "gateway": "10.250.2.254",
+        "method": "manual"
+      },
+      "ipv6": {
+        "method": "disabled"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.config": "{\"id\":\"amxtbr2\",\"node\":\"\",\"type\":\"bridge\",\"autostart\":false,\"bridge_ports\":[\"amxtest3\"],\"method\":\"static\",\"cidr\":\"10.250.2.1/24\",\"gateway\":\"10.250.2.254\",\"active\":false}",
+          "dev.archmox.hash": "6254a6f75fd47c27ef684019"
+        }
+      }
+    }
+  },
+  {
+    "id": "archmox-amxtbr2-port-amxtest3",
+    "iface": "amxtest3",
+    "port": true,
+    "settings": {
+      "connection": {
+        "autoconnect": true,
+        "id": "archmox-amxtbr2-port-amxtest3",
+        "interface-name": "amxtest3",
+        "master": "amxtbr2",
+        "slave-type": "bridge",
+        "type": "dummy"
+      },
+      "user": {
+        "data": {
+          "dev.archmox.hash": "8510ff29b59ad4be24eb0480",
+          "dev.archmox.owner": "amxtbr2"
+        }
+      }
+    }
+  }
+]
