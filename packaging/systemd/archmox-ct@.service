@@ -3,10 +3,15 @@ Description=archmox container %i
 After=archmoxd.service lxcfs.service network-online.target
 Wants=lxcfs.service
 
+# Started by archmoxd over D-Bus; never enable this unit directly
+# (start-on-boot is archmox-guests.service). archmoxd regenerates
+# /var/lib/lxc/%i/config before every start.
 [Service]
 Type=simple
 ExecStart=/usr/bin/lxc-start -F -n %i -P /var/lib/lxc
-ExecStop=/usr/bin/lxc-stop -n %i -P /var/lib/lxc -t 60
+# "-": the container may already have stopped on its own (systemd runs
+# ExecStop after the main process exits too); that is not a failure.
+ExecStop=-/usr/bin/lxc-stop -n %i -P /var/lib/lxc -t 60
 Delegate=yes
 KillMode=mixed
 TimeoutStopSec=90
