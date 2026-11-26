@@ -179,9 +179,6 @@ func (m *Module) upload(req *server.Request) (any, error) {
 			return nil, api.BadRequest("only one file per upload")
 		}
 		fileName = filepath.Base(part.FileName())
-		if v := fields["filename_override"]; v != "" {
-			fileName = v
-		}
 		// The temp file lives on the storage's base path; content may not
 		// be known yet (field order), so it is validated after the body.
 		cfg, p, err := m.mgr.resolve(ctx, storage)
