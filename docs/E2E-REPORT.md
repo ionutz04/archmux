@@ -135,3 +135,37 @@ defaults would redefine the existing `local` and `libvirt-images` storages.
   the CT `pending` endpoint lists every key, not only pending ones.
 - `archmox-guests` is not enabled on omarchyhq (as decided in FIRST-RUN.md);
   6 package updates are pending and were not installed.
+
+## Template UX re-check (2026-11-27)
+
+After merging the template UX branch (CT wizard empty state, inline
+download, `TemplateCatalogDialog`, `import` content migration), the package
+was rebuilt and upgraded with `pacman -U` (FIRST-RUN upgrade path). Checks:
+`/api/v1/version` reports `60bb34c`, `tailscale serve status` unchanged,
+VM 100 still QEMU PID 1911, `verify.sh --baseline` PASS=16 FAIL=0.
+
+Driven with headless Chromium by `web/e2e-live/ct-template.mjs` (VMID 9150,
+throwaway isolated network `amxtest1`), screenshots and log in
+`/home/ionutz/archmox-e2e-final/`:
+
+| Check | Result | Evidence |
+|---|---|---|
+| `local` storage has the `import` content type (migration) | PASS | `tpl-01-local-storage.png` |
+| Datacenter > Options loads; Save with no change is a no-op | PASS | `tpl-02-options.png` |
+| Create CT with no templates: empty state, Next disabled, "Download template…" | PASS | `tpl-03-wizard-empty.png` |
+| Inline catalogue download of `alpine-3.22-default` to `local`, auto-selected, Next enabled | PASS | `tpl-04..06-*.png` |
+| Create unprivileged CT 9150 from it and start it | PASS (after 2 fixes below) | `tpl-07-wizard-confirm.png`, `tpl-08-ct-running.png` |
+| Cleanup: CT, template and network deleted; host back to its prior state | PASS | `ct-template.log` |
+
+Bugs found and fixed on the way: an unprivileged CT on storage `local` could
+not be created or started, because the CT's mapped root cannot traverse the
+0700 `/var/lib/archmox`.
+
+| Commit | Fix |
+|---|---|
+| `64d02cf` | create: the daemon opens the template and userns `tar` reads it from stdin (decompressor named explicitly) |
+| `3764d7e` | create/backup: userns `tar` gets the rootfs directory as an open file (`/proc/self/fd/3`) |
+| `60bb34c` | start: parents of the rootfs and dir mount points that others can't search get an ACL `u:<uid>:x` for the CT's root before every start (`lxc-start` failed with `dir_mount: Permission denied`); package depends on `acl` |
+
+The ACL the check left on `/var/lib/archmox` was removed afterwards to restore
+the prior state; the next unprivileged CT start adds it again.
