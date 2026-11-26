@@ -196,7 +196,7 @@ For running guests, `/proc/<pid>/exe` is compared to `/usr/bin/qemu-system-x86_6
 
 ### 5.7 Cloud-init (VM-14)
 
-A NoCloud ISO is generated in-process (pure-Go ISO9660 writer with Rock Ridge names, `cidata` label) into `local:<vmid>/vm-<vmid>-cloudinit.iso` on the guest's first image storage and attached as a CD-ROM (`ide2` on i440fx machines; the first free `sata` slot on q35, which has no IDE controller; or the existing seed slot for adopted guests). It is regenerated on `PUT .../cloudinit` or on start when the config hash changes. Snippet volids allow custom user/network/meta data.
+A NoCloud ISO is generated in-process (pure-Go ISO9660 writer with Rock Ridge names, `cidata` label) into `local:<vmid>/vm-<vmid>-cloudinit.iso` on the guest's first image storage and attached as a CD-ROM (`ide2` on i440fx machines; on q35, which has no IDE controller, the first free `scsi` slot on virtio-scsi, because cloud kernels such as Debian's `linux-image-cloud-amd64` have no AHCI driver and would not see a SATA seed; `sata` only when every SCSI slot is taken; or the existing seed slot for adopted guests). Slots whose target dev is already used (`scsi0` and `sata0` are both `sda`) are skipped. It is regenerated on `PUT .../cloudinit` or on start when the config hash changes. Snippet volids allow custom user/network/meta data.
 
 ## 6. Configuration file: /etc/archmox/archmox.yaml
 

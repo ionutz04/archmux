@@ -28,8 +28,11 @@ import (
 const cloudInitSlot = "ide2"
 
 // cloudInitSlotFor picks the CD-ROM slot for the seed ISO: ide2 on i440fx
-// machines (Proxmox convention); q35 has no IDE controller, so the first
-// free SATA slot is used there.
+// machines (Proxmox convention). q35 has no IDE controller; the seed goes
+// on virtio-scsi there, not SATA: cloud kernels (e.g. Debian's
+// linux-image-cloud-amd64) have no AHCI driver, so a SATA seed is
+// invisible and cloud-init never runs (found live with the Debian 12
+// genericcloud image). SATA is the fallback when all SCSI slots are taken.
 func cloudInitSlotFor(cfg *api.VMConfig) string {
 	if machineIsI440(cfg.Machine) {
 		if _, taken := cfg.Disks[cloudInitSlot]; !taken {
@@ -38,6 +41,9 @@ func cloudInitSlotFor(cfg *api.VMConfig) string {
 		if s := nextFreeSlot(cfg.Disks, "ide"); s != "" {
 			return s
 		}
+	}
+	if s := nextFreeSlot(cfg.Disks, "scsi"); s != "" {
+		return s
 	}
 	return nextFreeSlot(cfg.Disks, "sata")
 }

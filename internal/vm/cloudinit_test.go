@@ -152,7 +152,7 @@ func TestCloneGetsOneSeedInTheSourceSlot(t *testing.T) {
 	for slot, d := range cfg.Disks {
 		if d.Media == "cdrom" {
 			cds++
-			if slot != "sata1" || !strings.Contains(d.Volume, "-cloudinit.") {
+			if !strings.HasPrefix(slot, "scsi") || !strings.Contains(d.Volume, "-cloudinit.") {
 				t.Errorf("unexpected CD-ROM %s: %+v", slot, d)
 			}
 		}
