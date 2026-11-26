@@ -429,7 +429,7 @@ func (m *Module) makeDirectory(ctx context.Context, d blockDev, r DiskOpRequest,
 	}
 	if r.AddStorage {
 		return m.addDiskStorage(ctx, api.StorageConfig{ID: r.Name, Type: api.StorageDir, Path: where,
-			Content: []api.ContentType{api.ContentImages, api.ContentRootdir, api.ContentISO, api.ContentVZTmpl, api.ContentBackup, api.ContentSnippets}}, log)
+			Content: DefaultContent()}, log)
 	}
 	return nil
 }

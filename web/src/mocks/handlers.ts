@@ -88,6 +88,29 @@ function guestStatus(id: number, cfg: VMConfig | CTConfig, kind: "qemu" | "lxc")
   const cpus = kind === "qemu" ? ((cfg as VMConfig).cpu?.cores ?? 1) * ((cfg as VMConfig).cpu?.sockets ?? 1) : ((cfg as CTConfig).cores ?? 1);
   const disks = kind === "qemu" ? Object.values((cfg as VMConfig).disks ?? {}) : [(cfg as CTConfig).rootfs].filter(Boolean);
   const maxdisk = disks.reduce((s, d) => s + (d?.size ?? 0), 0);
+  if (kind === "lxc") {
+    // api.CTStatus: no disk I/O counters, agent or needs_restart; swap instead.
+    const swapMiB = (cfg as CTConfig).swap ?? 0;
+    return {
+      vmid: id,
+      name: (cfg as CTConfig).hostname,
+      status: st.status,
+      cpu: running ? 0.03 + Math.random() * 0.1 : 0,
+      cpus,
+      mem: running ? Math.round(memMiB * 1024 * 1024 * 0.42) : 0,
+      maxmem: memMiB * 1024 * 1024,
+      swap: 0,
+      maxswap: swapMiB * 1024 * 1024,
+      disk: running ? Math.round(maxdisk * 0.1) : 0,
+      maxdisk,
+      netin: running ? 123_456_789 : 0,
+      netout: running ? 23_456_789 : 0,
+      uptime: running ? Math.floor((Date.now() - st.started) / 1000) : 0,
+      pid: running ? 4242 + id : undefined,
+      lock: cfg.lock,
+      ips: running ? ["192.168.122.58"] : undefined,
+    };
+  }
   return {
     vmid: id,
     name: kind === "qemu" ? (cfg as VMConfig).name : (cfg as CTConfig).hostname,
@@ -107,7 +130,7 @@ function guestStatus(id: number, cfg: VMConfig | CTConfig, kind: "qemu" | "lxc")
     agent: kind === "qemu" ? (cfg as VMConfig).agent?.enabled && running : undefined,
     needs_restart: false,
     lock: cfg.lock,
-    ips: running ? ["192.168.122.57"] : [],
+    ips: running ? ["192.168.122.57"] : undefined,
   };
 }
 
@@ -134,7 +157,7 @@ function resources(): Resource[] {
 }
 
 function storageStatus(s: StorageConfig) {
-  const used = (db.volumes.get(s.storage) ?? []).reduce((a, v) => a + (v.used ?? v.size ?? 0), 0) + 120 * GiB;
+  const used = Math.round((db.volumes.get(s.storage) ?? []).reduce((a, v) => a + (v.used ?? v.size ?? 0), 0) + 120 * GiB);
   const total = 930 * GiB;
   return { storage: s.storage, type: s.type, content: s.content, active: !s.disabled, enabled: !s.disabled, shared: !!s.shared, total, used, avail: total - used };
 }
@@ -204,8 +227,12 @@ function getPath(obj: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), obj);
 }
 
+// Defaults of a level without a stored document (internal/firewall): no
+// digest; node firewalls are on by default and leave the policies to the
+// compiler; cluster and guests report DROP in / ACCEPT out.
 function fw(scope: string) {
-  if (!db.fw.has(scope)) db.fw.set(scope, { options: { enable: false, policy_in: "DROP", policy_out: "ACCEPT", digest: digest() }, rules: [] });
+  if (!db.fw.has(scope))
+    db.fw.set(scope, { options: scope.startsWith("node/") ? { enable: true } : { enable: false, policy_in: "DROP", policy_out: "ACCEPT" }, rules: [] });
   return db.fw.get(scope)!;
 }
 
@@ -714,8 +741,8 @@ export const handlers = [
     json([
       { name: "qemu-base", old: "11.1.0-1", new: "11.1.1-1", affects: "qemu" },
       { name: "linux", old: "7.2.14.arch1-1", new: "7.2.15.arch1-1", affects: "kernel" },
-      { name: "htop", old: "3.4.1-1", new: "3.4.2-1", affects: "" },
-    ]),
+      { name: "htop", old: "3.4.1-1", new: "3.4.2-1" },
+    ].map((u) => (db.host.updatesAffect ? u : { name: u.name, old: u.old, new: u.new }))),
   )),
   http.post(`${B}/nodes/:node/updates`, authed(() => task(startTask("updatecheck", NODE, ["checkupdates", "3 updates available"])))),
   http.get(`${B}/nodes/:node/updates/changelog`, authed(({ request }) => {
@@ -1140,12 +1167,21 @@ export const handlers = [
     }),
   ),
   http.get(`${B}/nodes/:node/aplinfo`, authed(() =>
-    json([
-      { template: "debian-13-default_amd64.tar.xz", os: "debian", version: "13", arch: "amd64", source: "images.linuxcontainers.org" },
-      { template: "archlinux-current_amd64.tar.xz", os: "archlinux", version: "current", arch: "amd64", source: "images.linuxcontainers.org" },
-      { template: "alpine-3.22-default_amd64.tar.xz", os: "alpine", version: "3.22", arch: "amd64", source: "images.linuxcontainers.org" },
-      { template: "ubuntu-24.04-standard_amd64.tar.zst", os: "ubuntu", version: "24.04", arch: "amd64", source: "images.linuxcontainers.org" },
-    ]),
+    json(
+      [
+        ["debian-13-default_20261117_amd64.tar.xz", "debian", "13", "trixie/amd64/default"],
+        ["archlinux-current-default_20261117_amd64.tar.xz", "archlinux", "current", "current/amd64/default"],
+        ["alpine-3.22-default_20261117_amd64.tar.xz", "alpine", "3.22", "3.22/amd64/default"],
+        ["ubuntu-24.04-default_20261117_amd64.tar.xz", "ubuntu", "24.04", "noble/amd64/default"],
+      ].map(([template, os, version, path]) => ({
+        template,
+        os,
+        version,
+        arch: "amd64",
+        url: `https://images.linuxcontainers.org/images/${os}/${path}/20261117_23:08/rootfs.tar.xz`,
+        source: "lxc-images",
+      })),
+    ),
   )),
   http.post(
     `${B}/nodes/:node/aplinfo`,
@@ -1286,8 +1322,8 @@ export const handlers = [
   http.get(`${B}/nodes/:node/disks/list`, authed(() =>
     json([
       { devpath: "/dev/nvme0n1", model: "Samsung SSD 990 PRO 1TB", serial: "S7DNNJ0X123456", size: 1_000_204_886_016, type: "nvme", used: "partitions", health: "PASSED", wearout: 98 },
-      { devpath: "/dev/sda", model: "Kingston DataTraveler", serial: "KT0001", size: 64_000_000_000, type: "usb", used: "", health: "UNKNOWN" },
-    ]),
+      { devpath: "/dev/sda", model: "Kingston DataTraveler", serial: "KT0001", size: 64_000_000_000, type: "usb", health: "UNKNOWN" },
+    ].map(({ health, wearout, ...d }) => (db.host.diskHealth ? { ...d, health, wearout } : d))),
   )),
   http.get(`${B}/nodes/:node/disks/smart`, authed(({ request }) => json({ device: { name: q(request).get("disk") }, smart_status: { passed: true }, temperature: { current: 41 }, power_on_time: { hours: 4123 } }))),
   http.post(
@@ -1515,6 +1551,12 @@ export const handlers = [
   ),
   http.get(`${B}/nodes/:node/firewall/ruleset`, authed(({ params }) => {
     const o = fw("cluster").options;
+    // Anti-lockout (internal/firewall compile): a restrictive node input policy needs management_cidrs.
+    const n = fw(`node/${String(params.node)}`).options;
+    if (n.enable && (n.policy_in ?? "DROP") !== "ACCEPT" && db.managementCidrs.length === 0)
+      return problem(422, "validation_failed", "parameter validation failed", {
+        management_cidrs: `anti-lockout: an input policy of ${n.policy_in ?? "DROP"} needs firewall.management_cidrs (SSH 22, 8006, 8007 stay reachable from them)`,
+      });
     return json({
       enabled: !!o.enable,
       loaded: !!o.enable,
@@ -1692,8 +1734,7 @@ function nodeInfo() {
     status: "online",
     local: true,
     version: "0.1.0-mock",
-    tailscale_ip: "100.123.22.5",
-    tailscale_dns: "omarchyhq.tailf118d9.ts.net",
+    // The local node has no tailscale_ip/tailscale_dns here (only other members do).
     cpu: 0.12,
     maxcpu: 16,
     mem: 18 * GiB,

@@ -2,12 +2,15 @@
 // Copyright (C) archmox contributors
 
 import { useState } from "react";
-import { Button, Code, Group, Modal, NumberInput, PasswordInput, ScrollArea, Select, SimpleGrid, Stack, Stepper, Switch, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, Code, Group, Loader, Modal, NumberInput, PasswordInput, ScrollArea, Select, SimpleGrid, Stack, Stepper, Switch, Text, Textarea, TextInput } from "@mantine/core";
+import { IconTemplate } from "@tabler/icons-react";
 import { useNavigate } from "react-router";
 import { $api } from "../../api/client";
 import type { CTConfig, CTNICConfig } from "../../api/types";
 import { useActionCallbacks } from "../../lib/query";
-import { useLocalNode, useNodeOptions, useStorageOptions, useVolumeOptions, useNetworkOptions } from "../../lib/options";
+import { useLocalNode, useNodeOptions, useStorageOptions, useVolumes, useNetworkOptions } from "../../lib/options";
+import { useTasks } from "../../components/tasks/TaskContext";
+import { TemplateCatalog } from "../storage/StorageView";
 import { guestPath } from "../../lib/routes";
 import { CTNICFields } from "./CTView";
 
@@ -81,7 +84,15 @@ export default function CreateCTWizard({ node: initialNode, onClose }: { node?: 
   const nav = useNavigate();
   const nodes = useNodeOptions();
   const next = $api.useQuery("get", "/cluster/nextid");
-  const templates = useVolumeOptions("vztmpl", node);
+  const templates = useVolumes("vztmpl", node);
+  const tasks = useTasks();
+  // Template download from the catalogue (inline in the Template step).
+  const [catalog, setCatalog] = useState(false);
+  const [dlStorage, setDlStorage] = useState<string | null>(null);
+  const [download, setDownload] = useState<{ upid: string; volid: string } | null>(null);
+  const [dlError, setDlError] = useState<string | null>(null);
+  const tplStorage = dlStorage ?? templates.storages[0]?.value ?? null;
+  const noTemplates = templates.loaded && templates.options.length === 0;
   const storages = useStorageOptions("rootdir", node);
   const networks = useNetworkOptions(node);
   const set = <K extends keyof CTWizardState>(k: K, v: CTWizardState[K]) => setS((p) => ({ ...p, [k]: v }));
@@ -125,15 +136,68 @@ export default function CreateCTWizard({ node: initialNode, onClose }: { node?: 
           </Text>
         </Stepper.Step>
         <Stepper.Step label="Template">
-          <Select
-            mt="sm"
-            label="Template"
-            data={templates}
-            value={s.template || null}
-            onChange={(x) => set("template", x ?? "")}
-            searchable
-            description="Download templates under a storage → CT templates → Templates"
-          />
+          <Stack mt="sm" gap="sm">
+            {noTemplates && !download && (
+              <Alert color="yellow" title={`No container templates on ${node} yet`} data-testid="no-templates">
+                Download one from the template catalogue below; it is selected when the download finishes.
+              </Alert>
+            )}
+            <Select
+              label="Template"
+              data={templates.options}
+              value={s.template || null}
+              onChange={(x) => set("template", x ?? "")}
+              searchable
+              nothingFoundMessage={templates.options.length ? "No template matches" : "No container templates on this node yet"}
+              placeholder={!templates.loaded ? "Loading…" : noTemplates ? "Download a template first" : "Select a template"}
+              rightSection={!templates.loaded && node ? <Loader size="xs" /> : undefined}
+              description="Container templates on every storage of this node (storage view → Container templates)"
+            />
+            <Group align="flex-end" grow={false}>
+              <Select
+                label="Download to storage"
+                data={templates.storages}
+                value={tplStorage}
+                onChange={setDlStorage}
+                nothingFoundMessage="No storage holds container templates"
+                placeholder={templates.storages.length ? undefined : "No container template storage"}
+                style={{ flex: 1 }}
+              />
+              <Button variant={noTemplates ? "filled" : "default"} leftSection={<IconTemplate size={14} />} disabled={!tplStorage} onClick={() => setCatalog((o) => !o)}>
+                {catalog ? "Hide catalogue" : "Download template…"}
+              </Button>
+            </Group>
+            {download && (
+              <Alert color="blue" icon={<Loader size="xs" />} data-testid="template-downloading">
+                Downloading <Code>{download.volid}</Code>; it is selected when done.{" "}
+                <Anchor component="button" size="sm" onClick={() => tasks.show(download.upid)}>
+                  Show task
+                </Anchor>
+              </Alert>
+            )}
+            {dlError && (
+              <Alert color="red" title="Template download failed" withCloseButton onClose={() => setDlError(null)}>
+                {dlError}
+              </Alert>
+            )}
+            {catalog && tplStorage && (
+              <TemplateCatalog
+                node={node}
+                storage={tplStorage}
+                openTask={false}
+                onStarted={(d) => {
+                  setCatalog(false);
+                  setDlError(null);
+                  setDownload(d);
+                }}
+                onDownloaded={(d) => {
+                  setDownload((cur) => (cur?.volid === d.volid ? null : cur));
+                  if (d.ok) set("template", d.volid);
+                  else setDlError(d.error ?? "download failed");
+                }}
+              />
+            )}
+          </Stack>
         </Stepper.Step>
         <Stepper.Step label="Disks">
           <SimpleGrid cols={2} mt="sm">

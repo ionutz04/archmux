@@ -2468,7 +2468,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The compiled nftables script for this node (read-only). */
+        /**
+         * The compiled nftables script for this node (read-only).
+         * @description 422 `validation_failed` when the firewall configuration does not compile; `fields` names
+         *     the problem, e.g. `management_cidrs` (anti-lockout: a DROP/REJECT input policy on an
+         *     enabled node firewall needs `firewall.management_cidrs` in archmox.yaml).
+         */
         get: operations["getFWRuleset"];
         put?: never;
         post?: never;
@@ -8086,6 +8091,7 @@ export interface operations {
                     "application/json": components["schemas"]["FirewallRuleset"];
                 };
             };
+            422: components["responses"]["Error"];
         };
     };
     getNodeFWOptions: {

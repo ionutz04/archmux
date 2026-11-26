@@ -10,15 +10,25 @@ import { ConfirmButton, EmptyRow, ManagedBy, Panel, QueryState } from "../../com
 import { useActionCallbacks } from "../../lib/query";
 import { useLocalNode, useNodeOptions } from "../../lib/options";
 
-export const CONTENT_TYPES: { value: ContentType; label: string }[] = [
-  { value: "images", label: "Disk image" },
-  { value: "rootdir", label: "Container" },
-  { value: "iso", label: "ISO image" },
-  { value: "vztmpl", label: "Container template" },
-  { value: "backup", label: "Backup" },
-  { value: "snippets", label: "Snippets" },
-  { value: "import", label: "Import" },
+/**
+ * Content types: `label` names one item (content picker), `tab` is the
+ * storage view tab and the name used everywhere else in the UI (keep them
+ * the same wherever a content type is mentioned, e.g. "Container templates").
+ */
+export const CONTENT_TYPES: { value: ContentType; label: string; tab: string }[] = [
+  { value: "images", label: "Disk image", tab: "VM disks" },
+  { value: "rootdir", label: "Container", tab: "CT volumes" },
+  { value: "iso", label: "ISO image", tab: "ISO images" },
+  { value: "vztmpl", label: "Container template", tab: "Container templates" },
+  { value: "backup", label: "Backup", tab: "Backups" },
+  { value: "snippets", label: "Snippets", tab: "Snippets" },
+  { value: "import", label: "Import", tab: "Import" },
 ];
+
+/** The UI name of a content type's volumes (storage tab label). */
+export function contentTabLabel(c: ContentType): string {
+  return CONTENT_TYPES.find((x) => x.value === c)?.tab ?? c;
+}
 
 const TYPES = [
   { value: "dir", label: "Directory" },
@@ -171,7 +181,7 @@ function StorageDialog({ storage, onClose }: { storage?: StorageConfig; onClose:
               <Select label="Default image format" data={["qcow2", "raw", "vmdk"]} clearable value={v.format ?? null} onChange={(x) => setV({ ...v, format: (x ?? undefined) as StorageConfig["format"] })} />
             )}
           </SimpleGrid>
-          <MultiSelect label="Content" data={CONTENT_TYPES} value={v.content ?? []} onChange={(x) => setV({ ...v, content: x as ContentType[] })} />
+          <MultiSelect label="Content" data={CONTENT_TYPES.map(({ value, label }) => ({ value, label }))} value={v.content ?? []} onChange={(x) => setV({ ...v, content: x as ContentType[] })} />
           <MultiSelect label="Nodes" placeholder="All nodes" data={nodes} value={v.nodes ?? []} onChange={(x) => setV({ ...v, nodes: x })} />
           <Group>
             <Switch label="Shared" checked={!!v.shared} onChange={(e) => setV({ ...v, shared: e.currentTarget.checked })} />

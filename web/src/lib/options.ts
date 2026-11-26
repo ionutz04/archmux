@@ -2,6 +2,7 @@
 // Copyright (C) archmox contributors
 
 // Select-box option sources shared by forms and wizards.
+import { useQueries } from "@tanstack/react-query";
 import { $api } from "../api/client";
 import type { ContentType } from "../api/types";
 import { formatBytes } from "./format";
@@ -19,6 +20,11 @@ export function useNodeOptions() {
 
 /** Storages on a node that accept the given content type (with free space in the label). */
 export function useStorageOptions(content?: ContentType, node?: string) {
+  return useStorages(content, node).options;
+}
+
+/** useStorageOptions plus the query state (loaded: the list has been fetched). */
+export function useStorages(content?: ContentType, node?: string) {
   const local = useLocalNode();
   const n = node ?? local ?? "";
   const q = $api.useQuery(
@@ -27,30 +33,39 @@ export function useStorageOptions(content?: ContentType, node?: string) {
     { params: { path: { node: n }, query: content ? { content, enabled: true } : { enabled: true } } },
     { enabled: !!n },
   );
-  return (q.data ?? []).map((s) => ({ value: s.storage ?? "", label: `${s.storage} (${s.type}, ${formatBytes(s.avail)} free)` }));
+  const options = (q.data ?? []).map((s) => ({ value: s.storage ?? "", label: `${s.storage} (${s.type ?? "?"}, ${formatBytes(s.avail)} free)` }));
+  return { options, loaded: q.isSuccess, error: q.error };
 }
 
-/** Volumes of a content type across all storages of a node (ISO images, templates, ...). */
-export function useVolumeOptions(content: ContentType, node?: string) {
+export interface VolumeOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Volumes of a content type across all storages of a node (ISO images,
+ * templates, ...), one content query per storage. `loaded` is true once the
+ * storage list and every content list were fetched (so an empty `options`
+ * really means "none on this node").
+ */
+export function useVolumes(content: ContentType, node?: string): { options: VolumeOption[]; loaded: boolean; storages: VolumeOption[] } {
   const local = useLocalNode();
   const n = node ?? local ?? "";
-  const storages = useStorageOptions(content, n);
-  const first = storages.map((s) => s.value);
-  // One query per storage would need dynamic hooks; the list is short, so we query the first 4.
-  const q0 = useContent(n, first[0], content);
-  const q1 = useContent(n, first[1], content);
-  const q2 = useContent(n, first[2], content);
-  const q3 = useContent(n, first[3], content);
-  return [q0, q1, q2, q3].flatMap((q) => (q.data ?? []).map((v) => ({ value: v.volid ?? "", label: v.volid ?? "" })));
+  const storages = useStorages(content, n);
+  const results = useQueries({
+    queries: storages.options.map((s) =>
+      $api.queryOptions("get", "/nodes/{node}/storage/{storage}/content", { params: { path: { node: n, storage: s.value }, query: { content } } }, { enabled: !!n }),
+    ),
+  });
+  const options = results.flatMap((q) => (q.data ?? []).map((v) => ({ value: v.volid ?? "", label: v.volid ?? "" })));
+  // A storage whose content list fails (inactive mount) counts as loaded-and-empty.
+  const loaded = storages.loaded && results.every((q) => q.isSuccess || q.isError);
+  return { options, loaded, storages: storages.options };
 }
 
-function useContent(node: string, storage: string | undefined, content: ContentType) {
-  return $api.useQuery(
-    "get",
-    "/nodes/{node}/storage/{storage}/content",
-    { params: { path: { node, storage: storage ?? "" }, query: { content } } },
-    { enabled: !!node && !!storage },
-  );
+/** Volume options only (see useVolumes). */
+export function useVolumeOptions(content: ContentType, node?: string) {
+  return useVolumes(content, node).options;
 }
 
 export function useGuestOptions() {

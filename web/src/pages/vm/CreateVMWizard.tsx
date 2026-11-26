@@ -2,13 +2,13 @@
 // Copyright (C) archmox contributors
 
 import { useState } from "react";
-import { Button, Code, Group, Modal, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Stepper, Switch, TagsInput, Text, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, Code, Group, Modal, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Stepper, Switch, TagsInput, Text, TextInput } from "@mantine/core";
 import { useNavigate } from "react-router";
 import { $api } from "../../api/client";
 import type { DiskConfig, NICConfig, VMConfig } from "../../api/types";
 import { useActionCallbacks } from "../../lib/query";
-import { useLocalNode, useNetworkOptions, useNodeOptions, useStorageOptions, useVolumeOptions } from "../../lib/options";
-import { guestPath } from "../../lib/routes";
+import { useLocalNode, useNetworkOptions, useNodeOptions, useStorageOptions, useVolumes } from "../../lib/options";
+import { guestPath, storagePath } from "../../lib/routes";
 import { OSTYPES } from "./Options";
 
 export interface VMWizardState {
@@ -146,8 +146,13 @@ export default function CreateVMWizard({ node: initialNode, onClose }: { node?: 
   const nav = useNavigate();
   const nodes = useNodeOptions();
   const next = $api.useQuery("get", "/cluster/nextid");
-  const isos = useVolumeOptions("iso", node);
-  const imports = useVolumeOptions("import", node);
+  const isos = useVolumes("iso", node);
+  const imports = useVolumes("import", node);
+  /** Closes the wizard and opens a storage tab (where volumes are uploaded or downloaded). */
+  const openStorage = (storage: string, tab: string) => {
+    onClose();
+    nav(storagePath(node, storage, tab));
+  };
   const storages = useStorageOptions("images", node);
   const networks = useNetworkOptions(node);
   const set = <K extends keyof VMWizardState>(k: K, v: VMWizardState[K]) => setS((p) => ({ ...p, [k]: v }));
@@ -196,16 +201,38 @@ export default function CreateVMWizard({ node: initialNode, onClose }: { node?: 
                 { value: "none", label: "No media" },
               ]}
             />
-            {s.media === "iso" && <Select label="ISO image" data={isos} value={s.iso || null} onChange={(x) => set("iso", x ?? "")} searchable placeholder="Select ISO" />}
+            {s.media === "iso" && (
+              <>
+                <Select
+                  label="ISO image"
+                  data={isos.options}
+                  value={s.iso || null}
+                  onChange={(x) => set("iso", x ?? "")}
+                  searchable
+                  placeholder={isos.loaded && isos.options.length === 0 ? "No ISO images yet" : "Select ISO"}
+                  nothingFoundMessage={isos.options.length ? "No ISO image matches" : "No ISO images on this node yet"}
+                />
+                {isos.loaded && isos.options.length === 0 && (
+                  <MissingVolumes kind="ISO images" node={node} storages={isos.storages} tab="iso" open={openStorage} what="Upload an ISO image, or download one from a URL" />
+                )}
+              </>
+            )}
             {s.media === "import" && (
-              <Select
-                label="Image to import as the first disk"
-                data={imports}
-                value={s.importFrom || null}
-                onChange={(x) => set("importFrom", x ?? "")}
-                searchable
-                description="Volumes with content 'import' (qcow2/raw/vmdk cloud images)"
-              />
+              <>
+                <Select
+                  label="Image to import as the first disk"
+                  data={imports.options}
+                  value={s.importFrom || null}
+                  onChange={(x) => set("importFrom", x ?? "")}
+                  searchable
+                  placeholder={imports.loaded && imports.options.length === 0 ? "No import images yet" : undefined}
+                  nothingFoundMessage={imports.options.length ? "No image matches" : "No import images on this node yet"}
+                  description="Volumes with content 'import' (qcow2/raw/vmdk cloud images)"
+                />
+                {imports.loaded && imports.options.length === 0 && (
+                  <MissingVolumes kind="import images" node={node} storages={imports.storages} tab="import" open={openStorage} what="Download a cloud image (qcow2/raw) from a URL, or upload one" />
+                )}
+              </>
             )}
             <Select label="Guest OS" data={OSTYPES} value={s.ostype} onChange={(x) => set("ostype", (x ?? "l26") as VMWizardState["ostype"])} />
           </Stack>
@@ -335,5 +362,43 @@ export default function CreateVMWizard({ node: initialNode, onClose }: { node?: 
         </Group>
       </Group>
     </Modal>
+  );
+}
+
+/** Empty state of a volume picker: where to get the missing volumes (or which storage to enable). */
+export function MissingVolumes({
+  kind,
+  node,
+  storages,
+  tab,
+  what,
+  open,
+}: {
+  kind: string;
+  node: string;
+  storages: { value: string }[];
+  tab: string;
+  what: string;
+  open: (storage: string, tab: string) => void;
+}) {
+  if (storages.length === 0)
+    return (
+      <Alert color="yellow" title={`No storage on ${node} holds ${kind}`}>
+        Enable the content type on a storage (Datacenter → Storage → Edit → Content) first.
+      </Alert>
+    );
+  return (
+    <Alert color="yellow" title={`No ${kind} on ${node} yet`}>
+      {what} on{" "}
+      {storages.map((st, i) => (
+        <span key={st.value}>
+          {i > 0 && ", "}
+          <Anchor component="button" type="button" size="sm" onClick={() => open(st.value, tab)}>
+            {st.value}
+          </Anchor>
+        </span>
+      ))}
+      ; this closes the wizard.
+    </Alert>
   );
 }

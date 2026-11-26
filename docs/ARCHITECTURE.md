@@ -289,7 +289,7 @@ resources:
     - storage: local
       type: dir
       path: /var/lib/archmox/storage/local
-      content: [images, rootdir, iso, vztmpl, backup, snippets]
+      content: [images, rootdir, iso, vztmpl, backup, snippets, import]
       # nocow: auto (true on btrfs)
     - storage: libvirt-images
       type: dir

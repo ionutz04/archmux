@@ -2,18 +2,25 @@
 // Copyright (C) archmox contributors
 
 import { useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { Badge, Button, Group, Modal, NumberInput, Select, Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { IconCloudUpload } from "@tabler/icons-react";
 import { $api } from "../../api/client";
-import type { BackupRequest } from "../../api/types";
+import type { BackupRequest, Volume } from "../../api/types";
 import { EmptyRow, Panel } from "../../components/common";
 import { formatBytes, formatDate, shortName } from "../../lib/format";
 import { useActionCallbacks } from "../../lib/query";
-import { useStorageOptions } from "../../lib/options";
+import { useStorageOptions, useStorages } from "../../lib/options";
 
 /** Backups of one guest across the node's backup storages, plus "Backup now" and restore. */
 export function BackupTab({ node, vmid }: { node: string; vmid: number }) {
-  const storages = useStorageOptions("backup", node).map((s) => s.value);
+  const backupStorages = useStorages("backup", node);
+  const storages = backupStorages.options.map((s) => s.value);
+  const lists = useQueries({
+    queries: storages.map((storage) => $api.queryOptions("get", "/nodes/{node}/storage/{storage}/content", { params: { path: { node, storage }, query: { content: "backup", vmid } } })),
+  });
+  const loaded = backupStorages.loaded && lists.every((q) => q.isSuccess || q.isError);
+  const none = loaded && storages.length > 0 && lists.every((q) => (q.data ?? []).length === 0);
   const [open, setOpen] = useState(false);
   const [restore, setRestore] = useState<string | null>(null);
   return (
@@ -37,9 +44,10 @@ export function BackupTab({ node, vmid }: { node: string; vmid: number }) {
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {storages.length === 0 && <EmptyRow cols={6} text="No storage with backup content." />}
-          {storages.slice(0, 4).map((s) => (
-            <BackupRows key={s} node={node} storage={s} vmid={vmid} onRestore={setRestore} />
+          {backupStorages.loaded && storages.length === 0 && <EmptyRow cols={6} text={`No storage on ${node} holds backups (enable the Backups content type on a storage).`} />}
+          {none && <EmptyRow cols={6} text="No backups of this guest yet. Use “Backup now”." />}
+          {storages.map((s, i) => (
+            <BackupRows key={s} storage={s} volumes={lists[i]?.data ?? []} onRestore={setRestore} />
           ))}
         </Table.Tbody>
       </Table>
@@ -49,11 +57,10 @@ export function BackupTab({ node, vmid }: { node: string; vmid: number }) {
   );
 }
 
-function BackupRows({ node, storage, vmid, onRestore }: { node: string; storage: string; vmid: number; onRestore: (v: string) => void }) {
-  const q = $api.useQuery("get", "/nodes/{node}/storage/{storage}/content", { params: { path: { node, storage }, query: { content: "backup", vmid } } });
+function BackupRows({ storage, volumes, onRestore }: { storage: string; volumes: Volume[]; onRestore: (v: string) => void }) {
   return (
     <>
-      {(q.data ?? []).map((v) => (
+      {volumes.map((v) => (
         <Table.Tr key={v.volid}>
           <Table.Td>
             <Text size="sm">{shortName(v.volid ?? "")}</Text>
@@ -81,7 +88,7 @@ function BackupRows({ node, storage, vmid, onRestore }: { node: string; storage:
 }
 
 export function BackupNowDialog({ node, vmids, onClose }: { node: string; vmids: number[]; onClose: () => void }) {
-  const storages = useStorageOptions("backup", node);
+  const { options: storages, loaded: storagesLoaded } = useStorages("backup", node);
   const [v, setV] = useState<BackupRequest>({ vmids, storage: "", mode: "snapshot", compress: "zstd" });
   const run = $api.useMutation("post", "/nodes/{node}/vzdump", useActionCallbacks({ invalidate: ["/nodes/{node}/storage"], openTask: true, onDone: onClose }));
   return (
@@ -93,7 +100,15 @@ export function BackupNowDialog({ node, vmids, onClose }: { node: string; vmids:
         }}
       >
         <Stack>
-          <Select label="Storage" required data={storages} value={v.storage || storages[0]?.value || null} onChange={(x) => setV({ ...v, storage: x ?? "" })} />
+          <Select
+            label="Storage"
+            required
+            data={storages}
+            value={v.storage || storages[0]?.value || null}
+            onChange={(x) => setV({ ...v, storage: x ?? "" })}
+            nothingFoundMessage="No storage holds backups"
+            error={storagesLoaded && storages.length === 0 ? `No storage on ${node} holds backups: enable the Backups content type on a storage first.` : undefined}
+          />
           <Select label="Mode" data={["snapshot", "suspend", "stop"]} value={v.mode ?? "snapshot"} onChange={(x) => setV({ ...v, mode: (x ?? "snapshot") as BackupRequest["mode"] })} />
           <Select label="Compression" data={["zstd", "gzip", "lzo", "none"]} value={v.compress ?? "zstd"} onChange={(x) => setV({ ...v, compress: (x ?? "zstd") as BackupRequest["compress"] })} />
           <TextInput label="Notes" value={v.notes ?? ""} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
@@ -131,7 +146,15 @@ export function RestoreDialog({ node, archive, defaultVmid, onClose }: { node: s
           <TextInput label="Archive" readOnly value={archive} />
           <NumberInput label="Target VMID" required min={100} value={vmid} onChange={setVmid} />
           <TextInput label={isCT ? "Hostname" : "Name"} placeholder="From backup configuration" value={name} onChange={(e) => setName(e.currentTarget.value)} />
-          <Select label="Target storage" placeholder="From backup configuration" clearable data={storages} value={storage} onChange={setStorage} />
+          <Select
+            label="Target storage"
+            placeholder="From backup configuration"
+            clearable
+            data={storages}
+            value={storage}
+            onChange={setStorage}
+            nothingFoundMessage={`No storage on ${node} holds ${isCT ? "container volumes" : "VM disks"}`}
+          />
           <Switch label="Unique (regenerate MAC addresses)" checked={unique} onChange={(e) => setUnique(e.currentTarget.checked)} />
           <Switch label="Overwrite existing guest with this VMID" color="red" checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />
           <Switch label="Start after restore" checked={start} onChange={(e) => setStart(e.currentTarget.checked)} />

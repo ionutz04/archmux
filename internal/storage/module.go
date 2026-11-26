@@ -44,8 +44,9 @@ func (m *Module) Init(_ context.Context, d *server.Deps) error {
 	return nil
 }
 
-// Start seeds the default "local" storage on first start and activates
-// all storages of this node in the background (NFS mount units).
+// Start seeds the default "local" storage on first start (later starts
+// migrate its default content list) and activates all storages of this
+// node in the background (NFS mount units).
 func (m *Module) Start(ctx context.Context) error {
 	if m.deps == nil || m.deps.Store == nil {
 		return nil

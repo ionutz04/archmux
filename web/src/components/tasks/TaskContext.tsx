@@ -12,9 +12,16 @@ const TaskViewer = lazy(() => import("./TaskViewer"));
 export interface TaskApi {
   /** Open the task viewer (live log) for a UPID. */
   show: (upid: string) => void;
-  /** A task was started by an action: notify, refresh task lists, optionally open the viewer. */
-  started: (upid: string, opts?: { open?: boolean }) => void;
+  /**
+   * A task was started by an action: notify, refresh task lists, optionally
+   * open the viewer. `onEnd` runs once the task has ended and every view was
+   * refreshed (the end-of-task refresh), with its final status.
+   */
+  started: (upid: string, opts?: { open?: boolean; onEnd?: TaskEndCallback }) => void;
 }
+
+/** status is "ok" on success; exitstatus is the error text otherwise. */
+export type TaskEndCallback = (end: { upid: string; status: string; exitstatus?: string }) => void;
 
 const noop: TaskApi = { show: () => {}, started: () => {} };
 const Ctx = createContext<TaskApi>(noop);
@@ -31,6 +38,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   // Tasks started from this UI: polled until they end, then every view refreshes
   // (works without the SSE stream) and failures are reported.
   const followed = useRef(new Set<string>());
+  const onEnd = useRef(new Map<string, TaskEndCallback[]>());
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   const poll = useCallback(async () => {
@@ -40,7 +48,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         const { data } = await fetchClient.GET("/nodes/{node}/tasks/{upid}/status", { params: { path: { node, upid } } });
         if (!data || data.status === "running") continue;
         followed.current.delete(upid);
-        void qc.invalidateQueries();
+        const refreshed = qc.invalidateQueries();
         if (data.status !== "ok") {
           const p = parseUPID(upid);
           notifications.show({
@@ -52,8 +60,15 @@ export function TaskProvider({ children }: { children: ReactNode }) {
             autoClose: 10_000,
           });
         }
+        const cbs = onEnd.current.get(upid);
+        onEnd.current.delete(upid);
+        if (cbs?.length) {
+          await refreshed.catch(() => {});
+          for (const cb of cbs) cb({ upid, status: data.status ?? "", exitstatus: data.exitstatus });
+        }
       } catch {
         followed.current.delete(upid);
+        onEnd.current.delete(upid);
       }
     }
     if (followed.current.size === 0 && timer.current) {
@@ -66,8 +81,9 @@ export function TaskProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback((upid: string) => setOpen(upid), []);
   const started = useCallback(
-    (upid: string, opts?: { open?: boolean }) => {
+    (upid: string, opts?: { open?: boolean; onEnd?: TaskEndCallback }) => {
       const p = parseUPID(upid);
+      if (opts?.onEnd) onEnd.current.set(upid, [...(onEnd.current.get(upid) ?? []), opts.onEnd]);
       void qc.invalidateQueries({
         predicate: (q) => q.queryKey[1] === "/cluster/tasks" || q.queryKey[1] === "/nodes/{node}/tasks",
       });

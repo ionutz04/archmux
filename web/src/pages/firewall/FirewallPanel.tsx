@@ -21,7 +21,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconInfoCircle, IconPlus } from "@tabler/icons-react";
-import { $api } from "../../api/client";
+import { $api, ApiError } from "../../api/client";
 import type { FirewallOptions, FirewallRule, GuestType } from "../../api/types";
 import { ConfirmButton, EmptyRow, Panel, QueryState } from "../../components/common";
 import { useActionCallbacks } from "../../lib/query";
@@ -125,6 +125,27 @@ function GuestFW({ node, guesttype, vmid }: { node: string; guesttype: GuestType
 
 function FirewallRuleset({ node }: { node: string }) {
   const rs = $api.useQuery("get", "/nodes/{node}/firewall/ruleset", { params: { path: { node } } });
+  const err: unknown = rs.error;
+  if (err instanceof ApiError && err.status === 422) {
+    // The configuration does not compile (e.g. the anti-lockout check): show why, field by field.
+    return (
+      <Alert color="orange" title="The firewall ruleset cannot be compiled" data-testid="fw-ruleset-error">
+        <Stack gap={4}>
+          <Text size="sm">{err.message}</Text>
+          {Object.entries(err.fields ?? {}).map(([k, v]) => (
+            <Text size="sm" key={k}>
+              <Code>{k}</Code>: {v}
+            </Text>
+          ))}
+          {err.fields?.management_cidrs !== undefined && (
+            <Text size="xs" c="dimmed">
+              Set firewall.management_cidrs in archmox.yaml (the addresses that keep SSH and the web UI reachable), or use an ACCEPT input policy on this node.
+            </Text>
+          )}
+        </Stack>
+      </Alert>
+    );
+  }
   return (
     <QueryState q={rs}>
       {() => (
