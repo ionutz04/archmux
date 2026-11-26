@@ -1332,13 +1332,13 @@ export const handlers = [
     `${B}/nodes/:node/network/apply`,
     authed(async ({ request }) => {
       if (!db.networkPending) return problem(400, "bad_request", "no pending changes");
-      const { timeout } = await body<{ timeout?: number }>(request);
+      const { timeout, apply_id: wanted } = await body<{ timeout?: number; apply_id?: string }>(request);
       const t = timeout ?? 120;
       const diff = networkDiff();
       const prev = db.networks;
       db.networks = db.networkPending.map((n) => ({ ...n, pending: false, active: true }));
       db.networkPending = null;
-      const apply_id = `apply-${Math.random().toString(36).slice(2, 8)}`;
+      const apply_id = wanted ?? `apply-${Math.random().toString(36).slice(2, 8)}`;
       const revertAt = Date.now() + t * 1000;
       db.networkApply = { apply_id, revert_at: revertAt, confirmed: false };
       if (t > 0)

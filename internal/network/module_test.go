@@ -258,7 +258,7 @@ func TestApplyRevertsWithoutConfirm(t *testing.T) {
 	if c := e.call("POST", "/nodes/n1/network", map[string]any{"id": "amxtbr0", "type": "bridge"}, nil); c != 200 {
 		t.Fatalf("create: %d", c)
 	}
-	ap, err := e.m.startApply(context.Background(), auth.Principal{UserID: "root@pam"}, 300*time.Millisecond)
+	ap, err := e.m.startApply(context.Background(), auth.Principal{UserID: "root@pam"}, 300*time.Millisecond, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestApplyFailureRollsBack(t *testing.T) {
 func TestRecoverAfterRestart(t *testing.T) {
 	e := newEnv(t)
 	e.call("POST", "/nodes/n1/network", map[string]any{"id": "amxtbr0", "type": "bridge"}, nil)
-	if _, err := e.m.startApply(context.Background(), auth.Principal{UserID: "root@pam"}, time.Hour); err != nil {
+	if _, err := e.m.startApply(context.Background(), auth.Principal{UserID: "root@pam"}, time.Hour, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate a restart: a new module over the same store and state dir.
@@ -521,5 +521,48 @@ func TestResourcesListOnlyManagedNetworksWithLiveStatus(t *testing.T) {
 	}
 	if r := rows[0]; r.ID != "network/n1/default" || r.Type != "network" || r.Name != "default" || r.Node != "n1" || r.Status != "active" {
 		t.Fatalf("row: %+v", r)
+	}
+}
+
+// ctxUFW fails like exec.CommandContext once the context is done.
+type ctxUFW struct{ *fakeUFW }
+
+func (c ctxUFW) Run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.fakeUFW.Run(ctx, stdin, name, args...)
+}
+
+// A browser on the node itself drops in-flight requests when a new bridge
+// appears (ERR_NETWORK_CHANGED). The network must still be completed,
+// including its ufw allow rule.
+func TestCreateLibvirtCompletesAfterClientGone(t *testing.T) {
+	e := newEnv(t)
+	ufw := &fakeUFW{active: true}
+	e.m.ufw = &UFW{Run: ctxUFW{ufw}}
+	b, _ := json.Marshal(map[string]any{"id": "amxtest0", "type": "libvirt", "libvirt": map[string]any{"bridge": "amxtbr5", "forward": "isolated", "cidr": "10.250.5.1/24"}})
+	ctx, cancel := context.WithCancel(server.WithConnInfo(context.Background(), auth.ConnInfo{PeerUID: 0}))
+	cancel() // the client is already gone when the handler runs
+	req := httptest.NewRequest("POST", "/api/v1/nodes/n1/network", bytes.NewReader(b)).WithContext(ctx)
+	e.srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	if !ufw.has("allow in on amxtbr5 comment 'archmox:amxtbr5'") {
+		t.Fatalf("ufw rule missing after client disconnect: %v", ufw.rules)
+	}
+}
+
+// The client may choose the apply id, so it can confirm even when the
+// response to POST /apply never reaches it.
+func TestApplyWithClientChosenID(t *testing.T) {
+	e := newEnv(t)
+	e.call("POST", "/nodes/n1/network", map[string]any{"id": "amxtbr0", "type": "bridge"}, nil)
+	if c := e.call("POST", "/nodes/n1/network/apply", map[string]any{"timeout": 30, "apply_id": "NOT-HEX"}, nil); c != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid apply_id: %d", c)
+	}
+	if c := e.call("POST", "/nodes/n1/network/apply", map[string]any{"timeout": 30, "apply_id": "0123456789abcdef"}, nil); c != 200 {
+		t.Fatalf("apply: %d", c)
+	}
+	if c := e.call("POST", "/nodes/n1/network/confirm", map[string]any{"apply_id": "0123456789abcdef"}, nil); c != 204 {
+		t.Fatalf("confirm with client id: %d", c)
 	}
 }

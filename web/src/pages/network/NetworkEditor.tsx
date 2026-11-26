@@ -24,6 +24,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { IconAlertTriangle, IconCheck, IconChevronDown, IconPlus } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { $api, ApiError, fetchClient } from "../../api/client";
@@ -48,6 +49,9 @@ export default function NetworkEditor({ node }: { node: string }) {
   const tasks = useTasks();
   const revert = $api.useMutation("delete", "/nodes/{node}/network", useActionCallbacks({ invalidate: INV, success: "Pending changes discarded" }));
   const del = $api.useMutation("delete", "/nodes/{node}/network/{iface}", useActionCallbacks({ invalidate: INV, success: "Marked for deletion (pending)" }));
+  // The apply id is chosen here, so the countdown can still confirm when the
+  // response is lost (links change under the connection while applying).
+  const applyReq = useRef<{ id: string; timeout: number } | null>(null);
   const apply = $api.useMutation("post", "/nodes/{node}/network/apply", {
     onSuccess: (d) => {
       if (d) {
@@ -55,8 +59,22 @@ export default function NetworkEditor({ node }: { node: string }) {
         if (d.upid) tasks.started(d.upid);
       }
     },
-    onError: (e) => notifyError(e, "Apply failed"),
+    onError: (e: unknown) => {
+      const req = applyReq.current;
+      if (req && !(e instanceof ApiError && e.status < 500)) {
+        // No answer (or a gateway error): the apply may be live. Confirm it by id.
+        setApplied({ apply_id: req.id, revert_at: new Date(Date.now() + req.timeout * 1000).toISOString() });
+        return;
+      }
+      notifyError(e, "Apply failed");
+    },
   });
+  const startApply = () => {
+    const t = Number(timeout);
+    const id = newApplyID();
+    applyReq.current = { id, timeout: t };
+    apply.mutate({ params: { path: { node } }, body: { timeout: t, apply_id: id } });
+  };
   const cur = nets.find((n) => n.id === sel);
   const editable = cur && cur.type !== "physical";
   return (
@@ -145,7 +163,7 @@ export default function NetworkEditor({ node }: { node: string }) {
           actions={
             <>
               <NumberInput size="xs" w={150} min={0} value={timeout} onChange={setTimeoutS} label="Auto-revert after (s)" />
-              <Button size="xs" color="orange" mt="lg" loading={apply.isPending} onClick={() => apply.mutate({ params: { path: { node } }, body: { timeout: Number(timeout) } })}>
+              <Button size="xs" color="orange" mt="lg" loading={apply.isPending} onClick={startApply}>
                 Apply configuration
               </Button>
             </>
@@ -173,6 +191,13 @@ export function DiffView({ text }: { text: string }) {
       ))}
     </pre>
   );
+}
+
+/** 16 lowercase hex digits, the format POST /network/apply accepts. */
+export function newApplyID(): string {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 type ApplyState = "settling" | "confirming" | "confirmed" | "reverted" | "unreachable";
@@ -303,7 +328,24 @@ function NetworkDialog({ node, type, net, all, onClose }: { node: string; type: 
   );
   const [takeover, setTakeover] = useState(false);
   const cb = useActionCallbacks({ invalidate: INV, success: type === "libvirt" ? "libvirt network defined" : "Saved as pending change", onDone: onClose });
-  const create = $api.useMutation("post", "/nodes/{node}/network", cb);
+  const qc = useQueryClient();
+  const create = $api.useMutation("post", "/nodes/{node}/network", {
+    ...cb,
+    // Creating a libvirt network adds a bridge; a browser on the node itself
+    // drops the in-flight request then. If the network exists, it worked.
+    onError: async (e: unknown) => {
+      if (!(e instanceof ApiError) && v.id) {
+        const r = await fetchClient.GET("/nodes/{node}/network/{iface}", { params: { path: { node, iface: v.id } } }).catch(() => null);
+        if (r?.data) {
+          void invalidatePaths(qc, INV);
+          notifications.show({ color: "teal", message: "Network created (the connection dropped while the bridge came up)" });
+          onClose();
+          return;
+        }
+      }
+      cb.onError(e);
+    },
+  });
   const update = $api.useMutation("put", "/nodes/{node}/network/{iface}", cb);
   const fresh = $api.useQuery("get", "/nodes/{node}/network/{iface}", { params: { path: { node, iface: net?.id ?? "" } } }, { enabled: !!net });
   const ifaces = all.filter((n) => n.type === "physical" || n.type === "bond" || n.type === "vlan").map((n) => n.id);

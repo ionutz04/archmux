@@ -7591,6 +7591,8 @@ export interface operations {
                 "application/json": {
                     /** @description seconds; 0 = no auto-revert (root only) */
                     timeout?: number;
+                    /** @description optional client-chosen id, so the client can still confirm if this response is lost (e.g. the connection drops while links change) */
+                    apply_id?: string;
                 };
             };
         };

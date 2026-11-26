@@ -1714,7 +1714,7 @@ paths:
       x-archmox-perm: { path: "/network/{node}", privs: [Network.Modify], note: "+ Sys.Modify on /nodes/{node}" }
       x-archmox-owner: WP-net
       x-milestone: M4
-      requestBody: { content: { application/json: { schema: { type: object, properties: { timeout: { type: integer, description: "seconds; 0 = no auto-revert (root only)" } } } } } }
+      requestBody: { content: { application/json: { schema: { type: object, properties: { timeout: { type: integer, description: "seconds; 0 = no auto-revert (root only)" }, apply_id: { type: string, pattern: "^[0-9a-f]{16}$", description: "optional client-chosen id, so the client can still confirm if this response is lost (e.g. the connection drops while links change)" } } } } } }
       responses: { "200": { description: applied, awaiting confirm, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkApply" } } } } }
   /nodes/{node}/network/confirm:
     parameters: [ { $ref: "#/components/parameters/node" } ]

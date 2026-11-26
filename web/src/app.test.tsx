@@ -155,11 +155,54 @@ describe("network apply", () => {
     expect(await screen.findByText("Confirmed", {}, { timeout: 8000 })).toBeInTheDocument();
     await rec.settle();
     const applied = rec.find("POST", "/api/v1/nodes/omarchyhq/network/apply")[0];
-    expect(applied.body).toEqual({ timeout: 120 });
+    const sent = applied.body as { timeout: number; apply_id: string };
+    expect(sent.timeout).toBe(120);
+    expect(sent.apply_id).toMatch(/^[0-9a-f]{16}$/);
     const confirm = rec.find("POST", "/api/v1/nodes/omarchyhq/network/confirm");
     expect(confirm).toHaveLength(1);
-    expect((confirm[0].body as { apply_id: string }).apply_id).toMatch(/^apply-/);
+    expect((confirm[0].body as { apply_id: string }).apply_id).toBe(sent.apply_id);
   }, 20_000);
+
+  it("still confirms by its own apply id when the apply response is lost", async () => {
+    rec = recordRequests();
+    let lost = "";
+    server.use(
+      http.post("*/api/v1/nodes/:node/network/apply", async ({ request }) => {
+        lost = ((await request.clone().json()) as { apply_id: string }).apply_id;
+        return HttpResponse.error(); // the browser dropped the request (ERR_NETWORK_CHANGED)
+      }),
+      http.post("*/api/v1/nodes/:node/network/confirm", async ({ request }) => {
+        const { apply_id } = (await request.json()) as { apply_id: string };
+        return apply_id === lost ? new HttpResponse(null, { status: 204 }) : HttpResponse.json({ status: 410, code: "gone", detail: "unknown" }, { status: 410 });
+      }),
+    );
+    const { user } = renderApp("/node/omarchyhq/network");
+    await screen.findByText("sportradar");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Linux bridge" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Name/), "vmbr2");
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await user.click(await screen.findByRole("button", { name: "Apply configuration" }));
+    expect(await screen.findByTestId("revert-countdown")).toBeInTheDocument();
+    expect(await screen.findByText("Confirmed", {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(lost).toMatch(/^[0-9a-f]{16}$/);
+  }, 20_000);
+
+  it("closes the libvirt dialog when the create response is lost but the network exists", async () => {
+    server.use(
+      http.post("*/api/v1/nodes/:node/network", () => HttpResponse.error()),
+      http.get("*/api/v1/nodes/:node/network/amxnat9", () => HttpResponse.json({ id: "amxnat9", node: "omarchyhq", type: "libvirt", autostart: true, active: true })),
+    );
+    const { user } = renderApp("/node/omarchyhq/network");
+    await screen.findByText("sportradar");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.click(await screen.findByRole("menuitem", { name: /libvirt network/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "amxnat9");
+    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
 
   it("retries the confirm until the API is reachable again", async () => {
     let calls = 0;

@@ -109,7 +109,10 @@ func (m *Module) hCreate(r *server.Request) (any, error) {
 	if _, ok := raw["autostart"]; !ok {
 		c.Autostart = true
 	}
-	if err := m.create(r.Context(), c, takeover, ""); err != nil {
+	// A started change runs to the end even if the client goes away (a
+	// browser on this host drops in-flight requests when the new bridge
+	// appears); otherwise later steps such as the ufw rule are skipped.
+	if err := m.create(context.WithoutCancel(r.Context()), c, takeover, ""); err != nil {
 		return nil, err
 	}
 	return m.get(r.Context(), c.ID)
@@ -147,7 +150,7 @@ func (m *Module) hUpdate(r *server.Request) (any, error) {
 	if v, ok := raw["digest"]; ok {
 		_ = json.Unmarshal(v, &dg)
 	}
-	changed, err := m.update(r.Context(), r.PathValue("iface"), raw, del, takeover, dg)
+	changed, err := m.update(context.WithoutCancel(r.Context()), r.PathValue("iface"), raw, del, takeover, dg)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +181,7 @@ func (m *Module) hDelete(r *server.Request) (any, error) {
 	if err := m.ready(); err != nil {
 		return nil, err
 	}
-	return nil, m.remove(r.Context(), r.PathValue("iface"))
+	return nil, m.remove(context.WithoutCancel(r.Context()), r.PathValue("iface"))
 }
 
 func (m *Module) remove(ctx context.Context, id string) error {
@@ -257,7 +260,8 @@ func (m *Module) hApply(r *server.Request) (any, error) {
 		return nil, err
 	}
 	var body struct {
-		Timeout *int `json:"timeout"`
+		Timeout *int   `json:"timeout"`
+		ApplyID string `json:"apply_id"`
 	}
 	if r.HTTP.ContentLength != 0 {
 		if err := r.Decode(&body); err != nil && r.HTTP.ContentLength > 0 {
@@ -278,7 +282,10 @@ func (m *Module) hApply(r *server.Request) (any, error) {
 			timeout = time.Duration(*body.Timeout) * time.Second
 		}
 	}
-	return m.startApply(r.Context(), r.Principal, timeout)
+	if body.ApplyID != "" && !validApplyID(body.ApplyID) {
+		return nil, api.Validation(map[string]string{"apply_id": "must be 16 lowercase hex digits"})
+	}
+	return m.startApply(r.Context(), r.Principal, timeout, body.ApplyID)
 }
 
 func (m *Module) hConfirm(r *server.Request) (any, error) {

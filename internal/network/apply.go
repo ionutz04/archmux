@@ -70,6 +70,20 @@ func (m *Module) dropRecord() {
 	}
 }
 
+// validApplyID: a client may choose the apply id (16 hex digits) so it can
+// still confirm when the response to POST /apply is lost.
+func validApplyID(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func newApplyID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
@@ -84,7 +98,7 @@ type applyResult struct {
 // startApply applies all pending host changes inside a "netapply" task and
 // returns once they are live. Unless confirmed within timeout, the task
 // restores the previous configuration. timeout 0 disables the revert.
-func (m *Module) startApply(ctx context.Context, p auth.Principal, timeout time.Duration) (api.NetworkApply, error) {
+func (m *Module) startApply(ctx context.Context, p auth.Principal, timeout time.Duration, id string) (api.NetworkApply, error) {
 	if err := m.ready(); err != nil {
 		return api.NetworkApply{}, err
 	}
@@ -99,7 +113,9 @@ func (m *Module) startApply(ctx context.Context, p auth.Principal, timeout time.
 	m.mu.Unlock()
 
 	resCh := make(chan applyResult, 1)
-	id := newApplyID()
+	if id == "" {
+		id = newApplyID()
+	}
 	user := p.ID()
 	if user == "" {
 		user = "root@pam"
