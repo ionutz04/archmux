@@ -2,8 +2,13 @@ module archmox.dev/archmox
 
 go 1.26.0
 
-// npm packages may ship Go sources (e.g. flatted); keep them out of ./...
-ignore ./web/node_modules
+// Keep non-Go trees out of ./...: npm packages may ship Go sources (flatted does),
+// and makepkg's work dirs (packaging/src, packaging/pkg) are not readable by go test.
+ignore (
+	./web/node_modules
+	./packaging/src
+	./packaging/pkg
+)
 
 require (
 	github.com/coder/websocket v1.8.15
