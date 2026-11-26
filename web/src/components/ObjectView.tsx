@@ -27,6 +27,7 @@ export function ObjectView({
   actions,
   tabs,
   base,
+  loading,
 }: {
   title: ReactNode;
   icon?: ReactNode;
@@ -34,11 +35,14 @@ export function ObjectView({
   actions?: ReactNode;
   tabs: TabDef[];
   base: string;
+  /** Tabs still depend on data being loaded: don't redirect an unknown :tab yet. */
+  loading?: boolean;
 }) {
   const { tab } = useParams();
   const nav = useNavigate();
   const visible = tabs.filter((t) => !t.hidden);
   const current = visible.find((t) => t.value === tab);
+  if (!current && loading) return null;
   if (!current) return <Navigate to={`${base}/${visible[0]?.value ?? "summary"}`} replace />;
   return (
     <Stack gap="xs" style={{ flex: 1, minHeight: 0 }}>

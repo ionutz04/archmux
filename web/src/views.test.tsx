@@ -4,7 +4,9 @@
 // Pools, firewall security groups, IP sets and the compiled ruleset view.
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { recordRequests, renderApp } from "./test/utils";
+import { Route, Routes } from "react-router";
+import { ObjectView } from "./components/ObjectView";
+import { recordRequests, renderApp, renderWithProviders } from "./test/utils";
 
 let rec: ReturnType<typeof recordRequests>;
 afterEach(() => rec?.stop());
@@ -106,5 +108,23 @@ describe("resource tree", () => {
     expect(await screen.findByTestId("adopted-qemu/100")).toHaveTextContent("adopted");
     expect(await screen.findByTestId("adopted-network/omarchyhq/default")).toBeInTheDocument();
     expect(screen.queryByTestId("adopted-qemu/9000")).not.toBeInTheDocument();
+  });
+});
+
+describe("object view", () => {
+  const tabs = [{ value: "summary", label: "Summary", render: () => <div>summary-body</div> }];
+  const view = (loading: boolean) => (
+    <Routes>
+      <Route path="/obj/:tab" element={<ObjectView title="t" base="/obj" tabs={tabs} loading={loading} />} />
+    </Routes>
+  );
+  it("keeps a deep-linked tab while its tabs are still loading", async () => {
+    renderWithProviders(view(true), "/obj/iso");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("summary-body")).not.toBeInTheDocument();
+  });
+  it("falls back to the first tab once loaded", async () => {
+    renderWithProviders(view(false), "/obj/iso");
+    expect(await screen.findByText("summary-body")).toBeInTheDocument();
   });
 });

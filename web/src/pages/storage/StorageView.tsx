@@ -52,7 +52,7 @@ export default function StorageView() {
       render: () => <ContentTable key={c.value} node={node} storage={storage} content={c.value} />,
     })),
   ];
-  return <ObjectView base={storagePath(node, storage).replace(/\/summary$/, "")} icon={<IconDatabase />} title={`Storage ${storage} on node ${node}`} tabs={tabs} />;
+  return <ObjectView base={storagePath(node, storage).replace(/\/summary$/, "")} icon={<IconDatabase />} title={`Storage ${storage} on node ${node}`} tabs={tabs} loading={cfg.isLoading} />;
 }
 
 function StorageSummary({ node, storage }: { node: string; storage: string }) {
