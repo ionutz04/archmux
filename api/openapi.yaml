@@ -540,6 +540,18 @@ paths:
       x-archmox-owner: WP-cluster
       x-milestone: M1
       responses: { "202": { $ref: "#/components/responses/Task" }, "204": { description: declined } }
+  /cluster/recover:
+    post:
+      tags: [cluster]
+      operationId: clusterRecover
+      summary: Recover this node as a standalone single-voter cluster with its last applied state (`archmox cluster recover --standalone`). Other members are dropped; their guests' index entries become orphaned.
+      x-archmox-perm: { root_only: true }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [standalone, confirm], properties: { standalone: { type: boolean, enum: [true] }, confirm: { type: string, description: must equal the local node name } } } } }
+      responses: { "204": { description: recovered }, "400": { $ref: "#/components/responses/Error" } }
 
   # ------------------------------------------------------------------ peer (port 8007)
   /peer/v1/hello:
@@ -576,7 +588,82 @@ paths:
       x-archmox-owner: WP-cluster
       x-milestone: M1
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/JoinRequest" } } } }
-      responses: { "200": { description: joined, content: { application/json: { schema: { $ref: "#/components/schemas/JoinResponse" } } } } }
+      responses: { "200": { description: joined, content: { application/json: { schema: { $ref: "#/components/schemas/JoinResponse" } } } }, "403": { description: invalid, expired or used offer } }
+  /peer/v1/join-decline:
+    post:
+      tags: [peer]
+      operationId: peerJoinDecline
+      servers: [ { url: "https://{leader}:8007", variables: { leader: { default: 100.123.22.5 } } } ]
+      security: []
+      x-archmox-perm: { note: "TLS; client cert pinned to the hello fingerprint the offer was made to; candidate → leader" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { offer_id: { type: string } } } } } }
+      responses: { "204": { description: offer withdrawn; the leader's clusterjoin task fails } }
+  /peer/v1/ping:
+    get:
+      tags: [peer]
+      operationId: peerPing
+      security: []
+      x-archmox-perm: { note: "mTLS member cert; liveness probe" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { node: { type: string }, id: { type: string }, leader: { type: boolean }, applied: { type: integer } } } } } } }
+  /peer/v1/store/apply:
+    post:
+      tags: [peer]
+      operationId: peerStoreApply
+      summary: Follower → leader write forwarding (one atomic transaction of CAS ops).
+      security: []
+      x-archmox-perm: { note: "mTLS member cert" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { ops: { type: array, items: { type: object, properties: { key: { type: string }, value: { type: string, format: byte, nullable: true, description: "base64 JSON; null deletes" }, expect_rev: { type: integer } } } } } } } } }
+      responses: { "200": { description: committed, content: { application/json: { schema: { type: object, properties: { rev: { type: integer } } } } } }, "409": { $ref: "#/components/responses/Error" }, "503": { description: no_quorum } }
+  /peer/v1/store/index:
+    get:
+      tags: [peer]
+      operationId: peerStoreIndex
+      summary: The leader's applied index after a barrier (follower read barrier).
+      security: []
+      x-archmox-perm: { note: "mTLS member cert" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { index: { type: integer } } } } } } }
+  /peer/v1/renew:
+    post:
+      tags: [peer]
+      operationId: peerRenew
+      summary: Member certificate renewal (CSR signed by the leader with the cluster CA).
+      security: []
+      x-archmox-perm: { note: "mTLS member cert; the CN must be the member's node id" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { csr: { type: string, description: PEM } } } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { node_cert: { type: string } } } } } } }
+  /peer/v1/leader/{op}:
+    parameters: [ { name: op, in: path, required: true, schema: { type: string, enum: [pending, scan, accept, reject, unreject, remove] } } ]
+    post:
+      tags: [peer]
+      operationId: peerLeaderOp
+      summary: Leader-only operations a follower forwards (pending list, discovery scan, accept/reject/unreject, member removal).
+      security: []
+      x-archmox-perm: { note: "mTLS member cert; the API-level RBAC check already ran on the forwarding member" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { id: { type: string }, node: { type: string }, user: { type: string }, role: { type: string }, all: { type: boolean }, force: { type: boolean } } } } } }
+      responses: { "200": { description: operation result (PendingNode list or TaskRef) }, "204": { description: done }, "503": { description: not the leader } }
+  /api/v1/{path}:
+    parameters: [ { name: path, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [peer]
+      operationId: peerForwardedAPI
+      summary: Any API request forwarded by another member (§7.6); also WebSocket upgrades.
+      security: []
+      x-archmox-perm: { note: "mTLS member cert; X-Archmox-Forwarded-Principal is trusted only here (ConnInfo.ClusterPeer set)" }
+      x-archmox-owner: WP-cluster
+      x-milestone: M1
+      responses: { "default": { description: the forwarded route's response } }
 
   # ------------------------------------------------------------------ nodes
   /nodes:
@@ -2508,7 +2595,7 @@ components:
         cluster_id: { type: string }
     GuestIndexEntry:
       type: object
-      properties: { vmid: { type: integer }, type: { type: string, enum: [qemu, lxc] }, node: { type: string }, name: { type: string } }
+      properties: { vmid: { type: integer }, type: { type: string, enum: [qemu, lxc] }, node: { type: string }, name: { type: string }, orphaned: { type: boolean, description: "the node was removed with force or dropped by a standalone recovery; the VMID stays reserved" } }
     Resource:
       type: object
       properties:

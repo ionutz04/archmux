@@ -715,6 +715,10 @@ type GuestIndexEntry struct {
 	Type GuestType `json:"type"`
 	Node string    `json:"node"`
 	Name string    `json:"name"`
+	// Orphaned is set when the guest's node was removed from the cluster
+	// with force (or dropped by a standalone recovery); the entry keeps the
+	// VMID reserved until the guest is deleted or re-adopted.
+	Orphaned bool `json:"orphaned,omitempty"`
 }
 
 // ---------------------------------------------------------------- Access
