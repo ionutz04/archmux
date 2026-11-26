@@ -115,5 +115,10 @@ check "tmpfiles: config readable by group archmox" \
 check "serve unit: no Requires= on the proxy (upgrade must not cycle the port)" \
   bash -c "! grep -q '^Requires=archmox-proxy' '$here/../systemd/archmox-serve.service'"
 
+# ufw writes /etc/ufw/user*.rules; under ProtectSystem=full that path must
+# be writable or network.ufw_allow_bridges silently does nothing.
+check "daemon unit: /etc/ufw writable (ufw_allow_bridges)" \
+  grep -Eq '^ReadWritePaths=.*[[:space:]]-?/etc/ufw([[:space:]]|$)' "$here/../systemd/archmoxd.service"
+
 echo
 (( fails == 0 )) && echo "all packaging tests passed" || { echo "$fails failed"; exit 1; }

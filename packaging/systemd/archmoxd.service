@@ -19,7 +19,9 @@ KillMode=process
 # mount namespace (docs/ARCHITECTURE.md §11.4).
 ProtectSystem=full
 # /usr, /boot, /etc are read-only except these (leading "-" = optional path).
-ReadWritePaths=/etc/archmox -/etc/systemd/network -/etc/subuid -/etc/subgid
+# /etc/ufw: network.ufw_allow_bridges adds/removes the "archmox:<bridge>"
+# allow rules, and ufw writes them to /etc/ufw/user*.rules.
+ReadWritePaths=/etc/archmox -/etc/systemd/network -/etc/subuid -/etc/subgid -/etc/ufw
 PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectHome=no
