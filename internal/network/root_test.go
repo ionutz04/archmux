@@ -118,6 +118,8 @@ func rootEnv(t *testing.T) (*server.Server, *Module, *tasks.LocalManager) {
 	cfg := config.Defaults()
 	cfg.Node.Name = "n1"
 	cfg.Paths.StateDir = t.TempDir()
+	off := false
+	cfg.Network.UFWAllowBridges = &off // never touch the host's ufw rules (WORKPLAN §1.4)
 	m := NewModuleWith(Options{StateDir: t.TempDir()})
 	acc := access.NewModule()
 	srv := server.New(&server.Deps{Config: cfg, Node: "n1", Store: st, Tasks: tm, RBAC: acc}, acc, m)

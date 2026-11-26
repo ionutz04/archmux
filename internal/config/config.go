@@ -195,6 +195,13 @@ type NetworkConfig struct {
 	// DockerCompat: "auto" | "on" | "off". When on, archmox adds ACCEPT rules
 	// for its bridges to Docker's DOCKER-USER chain (Docker sets FORWARD DROP).
 	DockerCompat string `yaml:"docker_compat" json:"docker_compat"`
+	// UFWAllowBridges: when ufw is active, archmox adds
+	// `ufw allow in on <bridge>` (comment "archmox:<bridge>") for each
+	// bridge and libvirt network it creates, so guests get DHCP/DNS from
+	// the host, and deletes that rule with the bridge. No other ufw rule is
+	// touched. Unset = true (only acts while ufw is active); false = never
+	// run ufw.
+	UFWAllowBridges *bool `yaml:"ufw_allow_bridges,omitempty" json:"ufw_allow_bridges,omitempty"`
 }
 
 type FirewallConfig struct {

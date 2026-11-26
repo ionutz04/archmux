@@ -252,6 +252,9 @@ func (m *Module) doApply(ctx context.Context, log tasks.Logger, id string, timeo
 	if err := m.docker.Sync(ctx, bridgesOf(desired), owned); err != nil {
 		log.Printf("warning: DOCKER-USER rules: %v", err)
 	}
+	if err := m.ufw.Sync(ctx, bridgesOf(desired), owned); err != nil {
+		log.Printf("warning: ufw rules: %v", err)
+	}
 	// Move pending changes to applied.
 	var ops []store.Op
 	for _, pid := range sortedKeys(st.pending) {
@@ -272,6 +275,7 @@ func (m *Module) doApply(ctx context.Context, log tasks.Logger, id string, timeo
 		if _, err := m.st.Txn(ctx, ops); err != nil {
 			_ = backend.Restore(context.WithoutCancel(ctx), cp)
 			_ = m.docker.Sync(ctx, rec.BridgesBefore, owned)
+			_ = m.ufw.Sync(ctx, rec.BridgesBefore, owned)
 			m.dropRecord()
 			return nil, "", err
 		}
@@ -349,6 +353,9 @@ func (m *Module) revert(ctx context.Context, rec applyRecord) error {
 		}
 	}
 	if err := m.docker.Sync(ctx, rec.BridgesBefore, owned); err != nil {
+		errs = append(errs, err)
+	}
+	if err := m.ufw.Sync(ctx, rec.BridgesBefore, owned); err != nil {
 		errs = append(errs, err)
 	}
 	for _, k := range sortedKeys(rec.Snapshot) {

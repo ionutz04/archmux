@@ -30,5 +30,6 @@
           accept_invitations: "{{ archmox_accept_invitations }}"
       network:
         backend: "{{ archmox_network_backend }}"
+        ufw_allow_bridges: "{{ archmox_ufw_allow_bridges | bool }}"
       firewall:
         enabled: "{{ archmox_firewall_enabled | bool }}"

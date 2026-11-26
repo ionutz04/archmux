@@ -268,6 +268,7 @@ network:
   backend: auto                  # auto | networkmanager | networkd
   apply_timeout: 120s            # auto-revert unless confirmed
   docker_compat: auto            # auto | on | off (DOCKER-USER accepts for archmox bridges)
+  ufw_allow_bridges: true        # ufw allow in on <bridge> for bridges/libvirt networks archmox creates (§12.4)
 
 firewall:
   enabled: false
@@ -579,6 +580,8 @@ No bridge is created by default. Guests use the adopted `default` NAT network. I
 ### 12.4 Docker coexistence
 
 Docker's FORWARD policy is DROP. For every archmox-managed **bridge** (not libvirt networks, which `libvirt-docker-forward.service` already covers for virbr0), when `docker_compat` is `on`, or `auto` with the `DOCKER-USER` chain present, archmox inserts `-I DOCKER-USER -i <br> -j ACCEPT` and `-I DOCKER-USER -o <br> -j ACCEPT` via `iptables-nft`. Each rule carries the comment `archmox:<br>`, and archmox removes only its own rules. libvirt networks need nothing new: sportradar's `virbr-sr` currently has no such rule, but it also has no guests. WP-migrate's preflight reports this and does not "fix" it.
+
+**ufw (`network.ufw_allow_bridges`, default true; pending user confirmation).** ufw's "deny incoming" also blocks DHCP and DNS requests from guests to the host's dnsmasq on a new bridge. While ufw is active, archmox runs `ufw allow in on <br> comment 'archmox:<br>'` for every bridge and libvirt network it **creates** (after the network apply, or right after defining the libvirt network) and `ufw delete allow in on <br>` when it deletes it, but only if `ufw show added` lists the rule with archmox's comment. A rule an admin added for the same interface is never touched (ufw then skips archmox's duplicate, so it never carries the comment). Adopted networks (`default`, `sportradar`) get no rule, and no other ufw rule, default policy or the enabled state is changed. `ufw_allow_bridges: false` keeps archmox from running ufw at all; root tests always set it to false.
 
 ### 12.5 Firewall (FW-01 to FW-05)
 

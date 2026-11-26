@@ -53,6 +53,11 @@ archmox_tailscale_extra_args: []
 archmox_tailscale_users:
   - {login: "ionutz.jr@gmail.com", roles: [Administrator], path: /}
 archmox_network_backend: auto
+# network.ufw_allow_bridges: while ufw is active, archmox adds
+# `ufw allow in on <bridge>` for bridges/libvirt networks IT creates (DHCP/DNS
+# for guests) and removes it with them; no other ufw rule is touched.
+# Pending user confirmation: set false to keep archmox away from ufw.
+archmox_ufw_allow_bridges: true
 archmox_firewall_enabled: false
 
 # Extra config keys merged (recursively) over the generated archmox.yaml.

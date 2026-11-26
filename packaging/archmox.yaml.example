@@ -62,6 +62,12 @@ network:
   backend: auto                  # auto | networkmanager | networkd
   apply_timeout: 120s            # auto-revert unless confirmed
   docker_compat: auto            # auto | on | off (DOCKER-USER accepts for archmox bridges)
+  # While ufw is active, add `ufw allow in on <bridge>` (comment "archmox:<bridge>")
+  # for each bridge and libvirt network archmox CREATES, so guests get DHCP/DNS,
+  # and delete it with the bridge. No other ufw rule is touched; adopted networks
+  # (default, sportradar) get nothing. PENDING USER CONFIRMATION: set false to
+  # keep archmox away from ufw entirely.
+  ufw_allow_bridges: true
 
 firewall:
   enabled: false

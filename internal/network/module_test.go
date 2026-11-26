@@ -168,6 +168,8 @@ func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func TestPendingApplyConfirm(t *testing.T) {
 	e := newEnv(t)
+	ufw := &fakeUFW{active: true, rules: []string{"allow 22/tcp"}}
+	e.m.ufw = &UFW{Run: ufw}
 	before := e.ipt.snapshot()
 	var created api.NetworkConfig
 	if c := e.call("POST", "/nodes/n1/network", map[string]any{"id": "amxtbr0", "type": "bridge", "method": "static", "cidr": "10.250.0.1/24"}, &created); c != 200 {
@@ -197,6 +199,9 @@ func TestPendingApplyConfirm(t *testing.T) {
 	rules := e.ipt.snapshot()
 	if len(rules) != len(before)+2 || !strings.Contains(rules[0], `"archmox:amxtbr0"`) {
 		t.Fatalf("DOCKER-USER: %v", rules)
+	}
+	if !ufw.has("allow in on amxtbr0 comment 'archmox:amxtbr0'") {
+		t.Fatalf("ufw: %v", ufw.rules)
 	}
 	// mutations are refused while waiting for confirmation
 	if c := e.call("POST", "/nodes/n1/network", map[string]any{"id": "amxtbr1", "type": "bridge"}, nil); c != http.StatusConflict {
@@ -241,6 +246,9 @@ func TestPendingApplyConfirm(t *testing.T) {
 	}
 	if got := e.ipt.snapshot(); strings.Join(got, "\n") != strings.Join(before, "\n") {
 		t.Fatalf("DOCKER-USER changed:\nbefore %v\nafter %v", before, got)
+	}
+	if len(ufw.rules) != 1 || ufw.rules[0] != "allow 22/tcp" {
+		t.Fatalf("ufw after delete: %v", ufw.rules)
 	}
 }
 

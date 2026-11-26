@@ -40,6 +40,7 @@ type Module struct {
 	lv      Libvirt
 	run     Runner
 	docker  *DockerCompat
+	ufw     *UFW
 	backend Backend
 	beOnce  sync.Once
 
@@ -93,6 +94,10 @@ func (m *Module) Init(ctx context.Context, d *server.Deps) error {
 		}
 	}
 	m.docker = &DockerCompat{Mode: mode, Run: m.run, Exists: func(n string) bool { _, ok := m.host.Link(n); return ok }}
+	m.ufw = &UFW{Run: m.run}
+	if d.Config != nil {
+		m.ufw.Mode = d.Config.Network.UFWAllowBridges
+	}
 	m.stateDir = m.opts.StateDir
 	if m.stateDir == "" && d.Config != nil {
 		m.stateDir = d.Config.StateFile("network")
@@ -597,6 +602,11 @@ func (m *Module) createLibvirt(ctx context.Context, c api.NetworkConfig) error {
 		undo()
 		return err
 	}
+	if br := c.Libvirt.Bridge; br != "" {
+		if err := m.ufw.Allow(ctx, br); err != nil {
+			m.log.Warn("network: ufw allow for new libvirt network", "network", c.ID, "bridge", br, "err", err)
+		}
+	}
 	m.publish(c.ID)
 	return nil
 }
@@ -732,6 +742,11 @@ func (m *Module) deleteLibvirt(ctx context.Context, st *netState, id string) err
 	}
 	if _, err := m.st.Txn(ctx, ops); err != nil {
 		return err
+	}
+	if cur.Libvirt != nil && cur.Libvirt.Bridge != "" {
+		if err := m.ufw.Remove(ctx, cur.Libvirt.Bridge); err != nil {
+			m.log.Warn("network: ufw rule of deleted libvirt network", "network", id, "bridge", cur.Libvirt.Bridge, "err", err)
+		}
 	}
 	m.publish(id)
 	return nil
