@@ -38,10 +38,13 @@ Nothing is started or enabled by the package. It creates the `archmox` user and 
 
 ## 3. First run
 
+The exact, verified sequence for omarchyhq (install, start, verification, tailnet publish, rollback) is in `docs/FIRST-RUN.md`.
+
 ```sh
 sudo $EDITOR /etc/archmox/archmox.yaml      # optional; an empty file = defaults
 sudo archmoxd check                         # validates the config
-sudo systemctl enable --now archmoxd archmox-proxy archmox-guests
+sudo systemctl enable --now archmoxd archmox-proxy
+# archmox-guests (onboot start/stop) only after adoption, once `archmox node startall|stopall` exist
 sudo archmox version                        # root talks to /run/archmox/archmoxd.sock
 sudo archmox adopt scan                     # read-only: lists libvirt VMs/networks that can be adopted
 ```

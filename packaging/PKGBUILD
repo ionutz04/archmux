@@ -44,7 +44,8 @@ prepare() {
   local repo dst
   repo="$(_repo)"; dst="$(_src)"
   rm -rf "$dst"; mkdir -p "$dst"
-  (cd "$repo" && git ls-files -z --cached --others --exclude-standard \
+  # .claude/ holds agent worktrees (full repo copies): never part of the source.
+  (cd "$repo" && git ls-files -z --cached --others --exclude-standard -- . ':(exclude).claude' \
       | tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$dst"
 
   cd "$dst"
