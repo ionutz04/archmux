@@ -5,7 +5,7 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS   := -X archmox.dev/archmox/internal/version.Version=$(VERSION) -X archmox.dev/archmox/internal/version.Commit=$(COMMIT)
 GOTAGS    ?=
 
-.PHONY: all build web test test-integration test-root vet fmt lint routes run-dev run-proxy-dev pkg clean openapi-check
+.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes run-dev run-proxy-dev pkg clean openapi-check
 
 all: build
 
@@ -25,8 +25,18 @@ test-integration:
 test-root:
 	sudo -E ARCHMOX_IT=1 $(GO) test -tags 'integration root' ./...
 
+test-race:
+	$(GO) test -race ./...
+
 vet:
 	$(GO) vet ./...
+
+# What every commit must pass (docs/WORKPLAN.md §1.2), plus gofmt.
+check: fmt-check vet test
+	$(GO) build ./...
+
+fmt-check:
+	@test -z "$$(gofmt -l cmd internal web/embed.go)" || { echo "gofmt needed:"; gofmt -l cmd internal web/embed.go; exit 1; }
 
 fmt:
 	gofmt -s -w cmd internal web/embed.go
