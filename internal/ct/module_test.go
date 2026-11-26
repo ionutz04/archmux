@@ -85,11 +85,21 @@ func (f *fakeRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io
 	return nil
 }
 
-func (f *fakeRunner) RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error {
+func (f *fakeRunner) RunUserns(ctx context.Context, im idMap, uio UsernsIO, name string, args ...string) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, fmt.Sprintf("userns %d:%d %s %s", im.UIDBase, im.GIDBase, name, strings.Join(args, " ")))
 	f.mu.Unlock()
-	return f.Run(ctx, stdin, stdout, stderr, name, args...)
+	// The command reaches uio.Files as /proc/self/fd/N; the fake uses paths.
+	mapped := make([]string, len(args))
+	for i, a := range args {
+		mapped[i] = a
+		for j, file := range uio.Files {
+			if a == usernsFD(j) {
+				mapped[i] = file.Name()
+			}
+		}
+	}
+	return f.Run(ctx, uio.Stdin, uio.Stdout, uio.Stderr, name, mapped...)
 }
 
 func (f *fakeRunner) state(id string) string {
@@ -320,7 +330,7 @@ func TestContainerLifecycle(t *testing.T) {
 	}
 	// The daemon opens the tarball (the namespace's root can't reach root-only
 	// storage paths) and tar reads it from stdin with the decompressor named.
-	if !h.runner.called("userns 196608:196608 tar xpf - --xz -C") {
+	if !h.runner.called("userns 196608:196608 tar xpf - --xz -C /proc/self/fd/3") {
 		t.Fatal("template not extracted in a user namespace from stdin")
 	}
 

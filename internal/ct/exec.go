@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -34,15 +35,32 @@ func (ExecRunner) Run(ctx context.Context, stdin io.Reader, stdout, stderr io.Wr
 // 0..Count-1 map to the host range of im. The daemon is root, so the maps
 // are written directly (no newuidmap, no /etc/subuid lookup), unlike
 // lxc-usernsexec.
+//
+// That root can't traverse root-only host directories (/var/lib/archmox is
+// 0700), so the daemon opens what the command needs: Stdin, and Files, which
+// the command sees as /proc/self/fd/3, 4, ... (see usernsFD).
 type UsernsRunner interface {
-	RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error
+	RunUserns(ctx context.Context, im idMap, uio UsernsIO, name string, args ...string) error
 }
 
-func (ExecRunner) RunUserns(ctx context.Context, im idMap, stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error {
+// UsernsIO is the stdio and the extra open files of a RunUserns command.
+type UsernsIO struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	Files          []*os.File
+}
+
+// usernsFD is the path under which a RunUserns command reaches Files[i]. A
+// /proc/self/fd link resolves to the open file without walking its parent
+// directories, so the namespace's root needs no access to them.
+func usernsFD(i int) string { return fmt.Sprintf("/proc/self/fd/%d", 3+i) }
+
+func (ExecRunner) RunUserns(ctx context.Context, im idMap, uio UsernsIO, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	cmd.Stdin = uio.Stdin
+	cmd.Stdout = uio.Stdout
+	cmd.Stderr = uio.Stderr
+	cmd.ExtraFiles = uio.Files
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: im.UIDBase, Size: im.Count}},

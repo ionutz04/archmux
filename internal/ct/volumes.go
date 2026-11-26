@@ -125,8 +125,9 @@ func (m *Module) withRootfs(ctx context.Context, v volSpec, fn func(dir string) 
 // containers tar runs as root of a new user namespace with the CT's id
 // mapping, so file owners and capabilities come out shifted. That root can't
 // traverse root-only directories such as /var/lib/archmox (storage "local"),
-// so the daemon opens the tarball and tar reads it from stdin, with the
-// decompressor named explicitly (tar can't detect it on a pipe).
+// so the daemon opens the tarball (tar reads it from stdin, with the
+// decompressor named explicitly: tar can't detect it on a pipe) and the
+// target directory (passed as an open file, see UsernsIO).
 func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMap) error {
 	opts := []string{"-C", dir, "--numeric-owner", "--xattrs",
 		"--xattrs-include=user.*", "--xattrs-include=security.capability", "--exclude=./dev/*"}
@@ -142,12 +143,18 @@ func (m *Module) extractTemplate(ctx context.Context, tmpl, dir string, im *idMa
 		return err
 	}
 	defer f.Close()
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
 	args := []string{"xpf", "-"}
 	if z := tarDecompressFlag(tmpl); z != "" {
 		args = append(args, z)
 	}
+	opts[1] = usernsFD(0)
 	var out, errb strings.Builder
-	if err := ur.RunUserns(ctx, *im, f, &out, &errb, "tar", append(args, opts...)...); err != nil {
+	if err := ur.RunUserns(ctx, *im, UsernsIO{Stdin: f, Stdout: &out, Stderr: &errb, Files: []*os.File{d}}, "tar", append(args, opts...)...); err != nil {
 		return fmt.Errorf("tar (in user namespace %d:%d): %w: %s", im.UIDBase, im.GIDBase, err, lastLines(strings.TrimSpace(errb.String()), 5))
 	}
 	return nil

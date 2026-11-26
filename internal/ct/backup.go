@@ -126,7 +126,20 @@ func (m *Module) tarVolume(ctx context.Context, src, dst string, rootfs bool, im
 		if !ok {
 			return fmt.Errorf("runner can't run commands in a user namespace")
 		}
-		err = ur.RunUserns(ctx, *im, nil, f, &errb, "tar", args...)
+		// The namespace's root may not reach src through its parents: hand
+		// it the open directory.
+		d, derr := os.Open(src)
+		if derr != nil {
+			return derr
+		}
+		defer d.Close()
+		for i, a := range args {
+			if a == "-C" {
+				args[i+1] = usernsFD(0)
+				break
+			}
+		}
+		err = ur.RunUserns(ctx, *im, UsernsIO{Stdout: f, Stderr: &errb, Files: []*os.File{d}}, "tar", args...)
 	}
 	if err != nil {
 		return fmt.Errorf("tar: %w: %s", err, lastLines(strings.TrimSpace(errb.String()), 5))
