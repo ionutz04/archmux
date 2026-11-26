@@ -431,3 +431,20 @@ func TestRenderIOThreads(t *testing.T) {
 		t.Fatalf("round trip lost IOThread: %+v", back.Disks)
 	}
 }
+
+// scsi0 and sata0 both map to target sda. On q35 the cloud-init seed goes
+// to the first free SATA slot; picking sata0 next to a scsi0 boot disk
+// replaced the disk in the domain (found live: the VM booted iPXE).
+func TestCloudInitSlotAvoidsSCSITarget(t *testing.T) {
+	cfg := &api.VMConfig{Machine: "pc-q35-11.1", Disks: map[string]api.DiskConfig{"scsi0": {Volume: "x:1"}, "scsi1": {Volume: "x:1"}}}
+	slot := cloudInitSlotFor(cfg)
+	dev, _, _ := SlotTarget(slot)
+	for s := range cfg.Disks {
+		if d, _, _ := SlotTarget(s); d == dev {
+			t.Fatalf("cloud-init slot %s shares target %s with %s", slot, dev, s)
+		}
+	}
+	if slot != "sata2" {
+		t.Fatalf("slot = %s, want sata2", slot)
+	}
+}

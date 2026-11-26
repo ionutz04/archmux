@@ -155,11 +155,23 @@ func SortedNetSlots(nets map[string]api.NICConfig) []string {
 
 // nextFreeSlot returns the lowest unused slot on a bus.
 func nextFreeSlot(disks map[string]api.DiskConfig, bus string) string {
+	// SCSI and SATA share the "sd" target names (scsi0 and sata0 are both
+	// sda), so a slot is only free when its target dev is unused too.
+	used := map[string]bool{}
+	for slot := range disks {
+		if dev, _, err := SlotTarget(slot); err == nil {
+			used[dev] = true
+		}
+	}
 	for i := 0; i < diskBusMax[bus]; i++ {
 		s := fmt.Sprintf("%s%d", bus, i)
-		if _, ok := disks[s]; !ok {
-			return s
+		if _, ok := disks[s]; ok {
+			continue
 		}
+		if dev, _, err := SlotTarget(s); err == nil && used[dev] {
+			continue
+		}
+		return s
 	}
 	return ""
 }
