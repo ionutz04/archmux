@@ -1,0 +1,138 @@
+{
+   "blockdevices": [
+      {
+         "name": "zram0",
+         "path": "/dev/zram0",
+         "type": "disk",
+         "size": 100506009600,
+         "model": null,
+         "serial": null,
+         "rota": false,
+         "tran": null,
+         "fstype": "swap",
+         "mountpoints": [
+             "[SWAP]"
+         ]
+      },{
+         "name": "nvme0n1",
+         "path": "/dev/nvme0n1",
+         "type": "disk",
+         "size": 4000787030016,
+         "model": "Samsung SSD 990 PRO 4TB",
+         "serial": "SERIAL0000",
+         "rota": false,
+         "tran": "nvme",
+         "fstype": null,
+         "mountpoints": [],
+         "children": [
+            {
+               "name": "nvme0n1p1",
+               "path": "/dev/nvme0n1p1",
+               "type": "part",
+               "size": 104857600,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "vfat",
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p2",
+               "path": "/dev/nvme0n1p2",
+               "type": "part",
+               "size": 16777216,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": null,
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p3",
+               "path": "/dev/nvme0n1p3",
+               "type": "part",
+               "size": 569047515136,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "ntfs",
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p4",
+               "path": "/dev/nvme0n1p4",
+               "type": "part",
+               "size": 536870912000,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "ntfs",
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p5",
+               "path": "/dev/nvme0n1p5",
+               "type": "part",
+               "size": 1073741824000,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "ntfs",
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p6",
+               "path": "/dev/nvme0n1p6",
+               "type": "part",
+               "size": 747260346368,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": null,
+               "mountpoints": []
+            },{
+               "name": "nvme0n1p7",
+               "path": "/dev/nvme0n1p7",
+               "type": "part",
+               "size": 2147484160,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "vfat",
+               "mountpoints": [
+                   "/boot"
+               ]
+            },{
+               "name": "nvme0n1p8",
+               "path": "/dev/nvme0n1p8",
+               "type": "part",
+               "size": 1071592243712,
+               "model": null,
+               "serial": null,
+               "rota": false,
+               "tran": "nvme",
+               "fstype": "crypto_LUKS",
+               "mountpoints": [],
+               "children": [
+                  {
+                     "name": "omarchy_root",
+                     "path": "/dev/mapper/omarchy_root",
+                     "type": "crypt",
+                     "size": 1071575466496,
+                     "model": null,
+                     "serial": null,
+                     "rota": false,
+                     "tran": null,
+                     "fstype": "btrfs",
+                     "mountpoints": [
+                         "/home", "/var/log", "/var/cache/pacman/pkg", "/"
+                     ]
+                  }
+               ]
+            }
+         ]
+      }
+   ]
+}
