@@ -1,14 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# First run on omarchyhq (pending approval)
+# First run on omarchyhq
 
 These are the exact commands for the first install and start of archmox on
-omarchyhq. **Nothing here has been run yet.** Installing the package and
-running the daemon as root are on hold until the user approves. Run the
-steps in order and stop at the first one that fails.
+omarchyhq. Run the steps in order and stop at the first one that fails.
 
-Package built by the integrator from main (`cd packaging && makepkg -f --nodeps`):
-`packaging/archmox-0.1.0-1-x86_64.pkg.tar.zst`. `--nodeps` was needed only
-because `swtpm` is not installed yet (DECISIONS.md #7 allows installing it).
+**Run on 2026-11-26** (user-approved) with the package built by `makepkg -f`
+from main at 2b9c873 (`swtpm` installed from the repos, no `--nodeps`).
+Steps 1 to 5 passed; `archmox-guests` was not enabled and nothing was
+adopted. Pre/post snapshots: `/home/ionutz/archmox-firstrun-20261126-221422/`.
+Fixes found during the run: the config was unreadable for `archmox-proxy`
+(tmpfiles `z` entry), a flaky PTY drain (`termws`), RFC 2047 display names,
+and `archmox-serve` being cycled by upgrades (`Wants=` instead of `Requires=`).
+pacman prints a harmless `directory permissions differ on /etc/archmox/`
+warning on reinstall (tmpfiles sets 0750 root:archmox).
 
 ## 0. What first start does and does not do
 
