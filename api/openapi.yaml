@@ -2673,6 +2673,7 @@ components:
         template: { type: boolean }
         storage: { type: string }
         lock: { type: string }
+        managed_by: { type: string, description: '"adopt" for adopted guests and libvirt networks, an apply owner (e.g. "ansible") for reconciled objects; absent for UI/API objects.' }
 
     # ---- access
     User:

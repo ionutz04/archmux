@@ -3606,6 +3606,8 @@ export interface components {
             template?: boolean;
             storage?: string;
             lock?: string;
+            /** @description "adopt" for adopted guests and libvirt networks, an apply owner (e.g. "ansible") for reconciled objects; absent for UI/API objects. */
+            managed_by?: string;
         };
         User: {
             /**

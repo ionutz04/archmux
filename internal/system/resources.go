@@ -76,13 +76,14 @@ func (m *Module) storeResources(ctx context.Context) ([]api.Resource, error) {
 				continue
 			}
 			var g struct {
-				VMID     api.VMID `json:"vmid"`
-				Name     string   `json:"name"`
-				Hostname string   `json:"hostname"`
-				Node     string   `json:"node"`
-				Tags     []string `json:"tags"`
-				Template bool     `json:"template"`
-				Lock     string   `json:"lock"`
+				VMID      api.VMID `json:"vmid"`
+				Name      string   `json:"name"`
+				Hostname  string   `json:"hostname"`
+				Node      string   `json:"node"`
+				Tags      []string `json:"tags"`
+				Template  bool     `json:"template"`
+				Lock      string   `json:"lock"`
+				ManagedBy string   `json:"managed_by"`
 			}
 			if json.Unmarshal(e.Value, &g) != nil || g.VMID == 0 {
 				continue
@@ -93,7 +94,7 @@ func (m *Module) storeResources(ctx context.Context) ([]api.Resource, error) {
 			}
 			out = append(out, api.Resource{
 				ID: fmt.Sprintf("%s/%d", gt, g.VMID), Type: string(gt), Node: g.Node, VMID: g.VMID,
-				Name: name, Status: string(api.StatusUnknown), Tags: g.Tags, Template: g.Template, Lock: g.Lock,
+				Name: name, Status: string(api.StatusUnknown), Tags: g.Tags, Template: g.Template, Lock: g.Lock, ManagedBy: g.ManagedBy,
 			})
 		}
 	}
@@ -177,6 +178,10 @@ func (m *Module) clusterResources(req *server.Request) (any, error) {
 		}
 		for _, r := range more {
 			if i, ok := byID[r.ID]; ok {
+				// Live sources know status, not ownership: keep the stored one.
+				if r.ManagedBy == "" {
+					r.ManagedBy = rows[i].ManagedBy
+				}
 				rows[i] = r
 				continue
 			}

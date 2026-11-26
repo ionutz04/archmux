@@ -197,7 +197,7 @@ describe("VM hardware", () => {
 
   it("shows the adopted badge with preserved elements", async () => {
     renderApp("/node/omarchyhq/qemu/100/summary");
-    expect(await screen.findByText("adopted")).toBeInTheDocument();
+    expect((await screen.findAllByText("adopted")).length).toBeGreaterThanOrEqual(2); // header badge + resource tree
     expect(await screen.findByText(/virtiofs/)).toBeInTheDocument();
   });
 });

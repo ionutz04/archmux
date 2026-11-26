@@ -133,7 +133,7 @@ export function seed(): DB {
         agent: { enabled: true },
         boot: { order: ["virtio0", "sata0"], onboot: true },
         libvirt: { domain: "ubuntu2204", uuid: "9a7b3d10-5f63-4c1e-9b0a-1d2e3f405162", adopted: true, adopted_at: iso(-86400) },
-        managed_by: "",
+        managed_by: "adopt",
         digest: "a1",
       },
     ],

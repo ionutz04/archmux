@@ -701,6 +701,9 @@ type Resource struct {
 	Template bool     `json:"template,omitempty"`
 	Storage  string   `json:"storage,omitempty"`
 	Lock     string   `json:"lock,omitempty"`
+	// ManagedBy: "adopt" for adopted guests/networks, "ansible" etc. for
+	// objects owned by an apply owner; empty for UI/API objects.
+	ManagedBy string `json:"managed_by,omitempty"`
 }
 
 // ClusterOptions are the datacenter-wide options (GET/PUT /cluster/options,

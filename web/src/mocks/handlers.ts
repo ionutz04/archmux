@@ -117,18 +117,18 @@ function resources(): Resource[] {
   ];
   for (const [id, cfg] of db.vms) {
     const s = guestStatus(id, cfg, "qemu");
-    out.push({ id: `qemu/${id}`, type: "qemu", node: NODE, vmid: id, name: cfg.name, status: s.status, cpu: s.cpu, maxcpu: s.cpus, mem: s.mem, maxmem: s.maxmem, maxdisk: s.maxdisk, uptime: s.uptime, tags: cfg.tags, template: cfg.template, lock: cfg.lock });
+    out.push({ id: `qemu/${id}`, type: "qemu", node: NODE, vmid: id, name: cfg.name, status: s.status, cpu: s.cpu, maxcpu: s.cpus, mem: s.mem, maxmem: s.maxmem, maxdisk: s.maxdisk, uptime: s.uptime, tags: cfg.tags, template: cfg.template, lock: cfg.lock, managed_by: cfg.managed_by || undefined });
   }
   for (const [id, cfg] of db.cts) {
     const s = guestStatus(id, cfg, "lxc");
-    out.push({ id: `lxc/${id}`, type: "lxc", node: NODE, vmid: id, name: cfg.hostname, status: s.status, cpu: s.cpu, maxcpu: s.cpus, mem: s.mem, maxmem: s.maxmem, maxdisk: s.maxdisk, uptime: s.uptime, tags: cfg.tags, template: cfg.template, lock: cfg.lock });
+    out.push({ id: `lxc/${id}`, type: "lxc", node: NODE, vmid: id, name: cfg.hostname, status: s.status, cpu: s.cpu, maxcpu: s.cpus, mem: s.mem, maxmem: s.maxmem, maxdisk: s.maxdisk, uptime: s.uptime, tags: cfg.tags, template: cfg.template, lock: cfg.lock, managed_by: cfg.managed_by || undefined });
   }
   for (const s of db.storages) {
     const st = storageStatus(s);
     out.push({ id: `storage/${NODE}/${s.storage}`, type: "storage", node: NODE, storage: s.storage, name: s.storage, status: s.disabled ? "disabled" : "available", disk: st.used, maxdisk: st.total });
   }
   for (const n of db.networks.filter((n) => n.type === "libvirt" || n.type === "bridge")) {
-    out.push({ id: `network/${NODE}/${n.id}`, type: "network", node: NODE, name: n.id, status: n.active ? "active" : "inactive" });
+    out.push({ id: `network/${NODE}/${n.id}`, type: "network", node: NODE, name: n.id, status: n.active ? "active" : "inactive", managed_by: n.managed_by || undefined });
   }
   return out;
 }

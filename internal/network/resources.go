@@ -30,7 +30,7 @@ func (m *Module) Resources(ctx context.Context) ([]api.Resource, error) {
 		if c.Active {
 			status = "active"
 		}
-		out = append(out, api.Resource{ID: "network/" + m.node + "/" + c.ID, Type: "network", Node: m.node, Name: c.ID, Status: status})
+		out = append(out, api.Resource{ID: "network/" + m.node + "/" + c.ID, Type: "network", Node: m.node, Name: c.ID, Status: status, ManagedBy: c.ManagedBy})
 	}
 	return out, nil
 }

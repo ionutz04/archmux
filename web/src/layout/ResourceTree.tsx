@@ -2,7 +2,7 @@
 // Copyright (C) archmox contributors
 
 import { useMemo, useState } from "react";
-import { NavLink, ScrollArea, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import { Badge, NavLink, ScrollArea, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { IconBuildingFactory2, IconSearch } from "@tabler/icons-react";
 import { useLocation, useNavigate } from "react-router";
 import { $api } from "../api/client";
@@ -72,7 +72,17 @@ export function ResourceTree({ clusterLabel }: { clusterLabel: string }) {
         py={3}
         styles={{ label: { fontSize: 13 } }}
         title={`${r.type} · ${r.status ?? ""}${r.lock ? ` · lock: ${r.lock}` : ""}`}
-        rightSection={r.lock ? <Text size="xs" c="orange">{r.lock}</Text> : undefined}
+        rightSection={
+          r.lock ? (
+            <Text size="xs" c="orange">
+              {r.lock}
+            </Text>
+          ) : r.managed_by === "adopt" ? (
+            <Badge size="xs" variant="light" color="grape" data-testid={`adopted-${r.id}`}>
+              adopted
+            </Badge>
+          ) : undefined
+        }
       />
     );
   };
