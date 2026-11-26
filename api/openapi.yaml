@@ -797,7 +797,7 @@ paths:
       x-archmox-perm: { note: "authorized by the one-time ticket" }
       x-archmox-owner: WP-core
       x-milestone: M3
-      responses: { "101": { description: WebSocket (xterm.js protocol, see ARCHITECTURE §5.4) } }
+      responses: { "101": { $ref: "#/components/responses/TermWebSocket" } }
   /nodes/{node}/startall:
     parameters: [ { $ref: "#/components/parameters/node" } ]
     post:
@@ -1116,15 +1116,11 @@ paths:
     get:
       tags: [qemu]
       operationId: vmSerialWS
-      summary: |
-        Serial console WebSocket (termproxy protocol, as used by xterm.js front ends):
-        the server sends the text frame "OK" once attached, then raw output as binary frames;
-        the client sends text frames "0:<len>:<data>" (input), "1:<cols>:<rows>" (resize, ignored
-        for a serial line) and "2" (keepalive). The ticket from `termproxy` is passed as `vncticket`.
+      summary: Serial console WebSocket (archmox terminal protocol, see the TermWebSocket response; resize is ignored for a serial line)
       x-archmox-perm: { note: "one-time ticket" }
       x-archmox-owner: WP-vm
       x-milestone: M3
-      responses: { "101": { description: WebSocket (xterm.js protocol) } }
+      responses: { "101": { $ref: "#/components/responses/TermWebSocket" } }
   /nodes/{node}/qemu/{vmid}/agent/{command}:
     parameters:
       - { $ref: "#/components/parameters/node" }
@@ -1376,7 +1372,7 @@ paths:
       x-archmox-perm: { note: "one-time ticket" }
       x-archmox-owner: WP-ct
       x-milestone: M8
-      responses: { "101": { description: WebSocket (xterm.js protocol) } }
+      responses: { "101": { $ref: "#/components/responses/TermWebSocket" } }
   /nodes/{node}/lxc/{vmid}/unlock:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
     post:
@@ -1739,7 +1735,7 @@ paths:
     post: { tags: [firewall], operationId: addClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /cluster/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateClusterFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteClusterFWRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /cluster/firewall/macros:
     get: { tags: [firewall], operationId: listFWMacros, x-archmox-perm: { path: "", privs: [] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { macro: { type: string }, descr: { type: string } } } } } } } } }
@@ -1753,7 +1749,7 @@ paths:
     delete: { tags: [firewall], operationId: deleteFWGroup, summary: "Refused (409) while a rule references the group.", x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted }, "409": { $ref: "#/components/responses/Error" } } }
   /cluster/firewall/groups/{group}/{pos}:
     parameters: [ { name: group, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateFWGroupRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, parameters: [ { $ref: "#/components/parameters/moveto" } ], requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateFWGroupRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteFWGroupRule, x-archmox-perm: { path: /, privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /cluster/firewall/ipset:
     get: { tags: [firewall], operationId: listFWIPSets, x-archmox-perm: { path: /, privs: [Sys.Audit] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FirewallIPSet" } } } } } } }
@@ -1779,7 +1775,7 @@ paths:
     post: { tags: [firewall], operationId: addNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /nodes/{node}/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateNodeFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteNodeFWRule, x-archmox-perm: { path: "/nodes/{node}", privs: [Sys.Modify] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
   /nodes/{node}/firewall/log:
     parameters: [ { $ref: "#/components/parameters/node" } ]
@@ -1794,7 +1790,7 @@ paths:
     post: { tags: [firewall], operationId: addGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: added } } }
   /nodes/{node}/{guesttype}/{vmid}/firewall/rules/{pos}:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/guesttype" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/pos" } ]
-    put: { tags: [firewall], operationId: updateGuestFWRule, parameters: [ { $ref: "#/components/parameters/moveto" } ], x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
+    put: { tags: [firewall], operationId: updateGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, requestBody: { $ref: "#/components/requestBodies/FWRule" }, responses: { "204": { description: updated } } }
     delete: { tags: [firewall], operationId: deleteGuestFWRule, x-archmox-perm: { path: "/vms/{vmid}", privs: [VM.Config.Network] }, x-archmox-owner: WP-net, x-milestone: M6, responses: { "204": { description: deleted } } }
 
   # ------------------------------------------------------------------ adopt
@@ -1945,7 +1941,6 @@ components:
     upid: { name: upid, in: path, required: true, schema: { type: string }, description: URL-encoded UPID }
     snapname: { name: snapname, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z][A-Za-z0-9_-]{0,39}$" } }
     pos: { name: pos, in: path, required: true, schema: { type: integer, minimum: 0 } }
-    moveto: { name: moveto, in: query, required: false, description: "move the rule to this position after updating it", schema: { type: integer, minimum: 0 } }
     guesttype: { name: guesttype, in: path, required: true, schema: { type: string, enum: [qemu, lxc] } }
     timeframe: { name: timeframe, in: query, required: true, schema: { type: string, enum: [hour, day, week, month, year] } }
     consoleTicket: { name: vncticket, in: query, required: true, schema: { type: string }, description: one-time console ticket }
@@ -1966,6 +1961,16 @@ components:
     ConfigUpdated:
       description: Guest config update result
       content: { application/json: { schema: { $ref: "#/components/schemas/ConfigUpdate" } } }
+    TermWebSocket:
+      description: |
+        Terminal WebSocket (one protocol for the node shell, the VM serial console and the CT
+        console/shell; Go: internal/termws, UI: web/src/components/console/XtermConsole.tsx).
+        Open `.../termproxy/ws?vncticket=<ticket>` with the one-time ticket from POST `.../termproxy`.
+        Server to client: binary frames with terminal output bytes; no handshake message.
+        Client to server: binary frames with terminal input bytes; text frames with JSON control
+        messages `{"type":"resize","cols":N,"rows":M}` (send on open and on every resize) and
+        `{"type":"ping"}` (keepalive, ignored). Malformed or unknown control messages are ignored.
+        The Proxmox `0:<len>:<data>` framing is not supported.
     ConsoleTicket:
       description: One-time console ticket (valid 60 s)
       content: { application/json: { schema: { type: object, properties: { ticket: { type: string }, port: { type: integer }, ws_path: { type: string }, user: { type: string } } } } }
@@ -2429,6 +2434,7 @@ components:
         log: { type: string, enum: [nolog, emerg, alert, crit, err, warning, notice, info, debug] }
         comment: { type: string }
         enable: { type: boolean }
+        moveto: { type: integer, minimum: 0, writeOnly: true, description: "PUT rules/{pos} only: move the rule to this position" }
     FirewallOptions:
       type: object
       properties:
@@ -2526,6 +2532,18 @@ components:
         quorate: { type: boolean }
         leader: { type: string }
         nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" } }
+        policy: { $ref: "#/components/schemas/ClusterPolicy" }
+    ClusterPolicy:
+      type: object
+      readOnly: true
+      description: "Join/discovery policy from the config file (cluster.*); read-only over the API."
+      properties:
+        auto_accept: { type: string, description: 'cluster.auto_accept: "none" | "all" | comma-separated tags' }
+        accept_invitations: { type: string, description: "cluster.join.accept_invitations: fresh | always | never | cluster:<ids>" }
+        discovery_enabled: { type: boolean }
+        discovery_tags: { type: array, items: { type: string } }
+        discovery_interval: { type: string, examples: ["30s"] }
+        max_voters: { type: integer }
     PendingNode:
       type: object
       properties:

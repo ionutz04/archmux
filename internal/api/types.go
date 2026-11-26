@@ -524,6 +524,8 @@ type FirewallRule struct {
 	Log     string `json:"log,omitempty"` // nolog | info | warning | ...
 	Comment string `json:"comment,omitempty"`
 	Enable  bool   `json:"enable"`
+	// MoveTo (PUT rules/{pos} only) moves the rule to this position.
+	MoveTo *int `json:"moveto,omitempty"`
 }
 
 type FirewallOptions struct {
@@ -660,6 +662,19 @@ type ClusterStatus struct {
 	Quorate   bool          `json:"quorate"`
 	Leader    string        `json:"leader"`
 	Nodes     []ClusterNode `json:"nodes"`
+	// Policy echoes the join/discovery settings of the config file (read-only).
+	Policy *ClusterPolicy `json:"policy,omitempty"`
+}
+
+// ClusterPolicy is the read-only view of cluster.{auto_accept, join, discovery,
+// max_voters} from archmox.yaml, shown on the UI's Cluster page.
+type ClusterPolicy struct {
+	AutoAccept        string   `json:"auto_accept"`
+	AcceptInvitations string   `json:"accept_invitations"`
+	DiscoveryEnabled  bool     `json:"discovery_enabled"`
+	DiscoveryTags     []string `json:"discovery_tags,omitempty"`
+	DiscoveryInterval string   `json:"discovery_interval,omitempty"`
+	MaxVoters         int      `json:"max_voters,omitempty"`
 }
 
 // Resource is one row of GET /cluster/resources (the UI tree).

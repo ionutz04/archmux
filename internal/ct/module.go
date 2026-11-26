@@ -22,9 +22,9 @@
 //   - Changes to a running CT that can't be applied live are kept in
 //     store.KeyCTPending (the full desired config) and applied at next start.
 //
-// Console protocol (termproxy/ws, xterm.js): the server sends raw terminal
-// output as binary messages. The client sends text messages:
-// "0:<len>:<data>" input, "1:<cols>:<rows>:" resize, "2" keepalive.
+// Console protocol (termproxy/ws): package termws, shared with the VM
+// serial console, the node shell and the web UI (binary frames = terminal
+// bytes; client text frames = JSON {"type":"resize"|"ping",...}).
 package ct
 
 import (

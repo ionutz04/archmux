@@ -18,7 +18,8 @@ missing=0
 
 list_files() {
   find . \( -name .git -o -name .claude -o -name node_modules -o -name vendor \
-            -o -path ./packaging/src -o -path ./packaging/pkg -o -path ./bin \) -prune -o \
+            -o -path ./packaging/src -o -path ./packaging/pkg -o -path ./bin \
+            -o -path ./web/src/api/schema.d.ts -o -path ./web/dist -o -path ./web/dist-mock \) -prune -o \
        -type f \( -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.py' -o -name '*.sh' \) -print | sort
 }
 

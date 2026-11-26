@@ -24,6 +24,7 @@ import (
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/termws"
 )
 
 // Console access (docs/ARCHITECTURE.md §5.4):
@@ -35,11 +36,9 @@ import (
 //     the live XML (unix socket, or 127.0.0.1:<port> for adopted guests).
 //     noVNC speaks RFB directly; there is no websockify.
 //   - POST .../termproxy + GET .../termproxy/ws bridge serial0 through
-//     virDomainOpenConsole. The WebSocket protocol is the Proxmox termproxy
-//     one, which xterm.js front ends already implement: the server sends
-//     "OK" once the console is attached and then raw output; the client
-//     sends text frames "0:<len>:<data>" (input), "1:<cols>:<rows>" (resize;
-//     ignored for a serial line) and "2" (keepalive).
+//     virDomainOpenConsole. The WebSocket protocol is the archmox one of
+//     package termws (binary frames = terminal bytes, text frames = JSON
+//     control; resize is ignored for a serial line).
 
 const ticketTTL = 60 * time.Second
 
@@ -273,39 +272,16 @@ func (m *Module) hTermWebSocket(r *server.Request) (any, error) {
 	ws.SetReadLimit(1 << 20)
 
 	// guest -> client
-	toClient := &wsWriter{ctx: ctx, ws: ws}
+	toClient := termws.Output{Ctx: ctx, Conn: ws}
 	// client -> guest
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
 		done <- l.DomainOpenConsoleBidirectional(dom, libvirt.OptString{serial}, pr, toClient, uint32(libvirt.DomainConsoleForce))
 	}()
-	_ = ws.Write(ctx, websocket.MessageText, []byte("OK"))
 	go func() {
 		defer pw.Close()
-		for {
-			_, data, err := ws.Read(ctx)
-			if err != nil {
-				return
-			}
-			msg := string(data)
-			switch {
-			case strings.HasPrefix(msg, "0:"):
-				// "0:<len>:<data>"
-				rest := msg[2:]
-				if i := strings.IndexByte(rest, ':'); i >= 0 {
-					if _, err := pw.Write([]byte(rest[i+1:])); err != nil {
-						return
-					}
-				}
-			case strings.HasPrefix(msg, "1:"), msg == "2":
-				// resize / keepalive: nothing to do for a serial line
-			default:
-				if _, err := pw.Write(data); err != nil {
-					return
-				}
-			}
-		}
+		_ = termws.ReadInput(ctx, ws, pw, nil) // a serial line has no window size
 	}()
 	select {
 	case err := <-done:
@@ -316,16 +292,4 @@ func (m *Module) hTermWebSocket(r *server.Request) (any, error) {
 	}
 	_ = ws.Close(websocket.StatusNormalClosure, "")
 	return nil, nil
-}
-
-type wsWriter struct {
-	ctx context.Context
-	ws  *websocket.Conn
-}
-
-func (w *wsWriter) Write(p []byte) (int, error) {
-	if err := w.ws.Write(w.ctx, websocket.MessageBinary, p); err != nil {
-		return 0, err
-	}
-	return len(p), nil
 }

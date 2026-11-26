@@ -5,7 +5,7 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS   := -X archmox.dev/archmox/internal/version.Version=$(VERSION) -X archmox.dev/archmox/internal/version.Commit=$(COMMIT)
 GOTAGS    ?=
 
-.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes route-drift run-dev run-proxy-dev pkg pkg-test install-dev ansible-test spdx spdx-check clean openapi-check
+.PHONY: all build web test test-race test-integration test-root vet fmt fmt-check check lint routes route-drift run-dev run-proxy-dev web-check web-check-if-installed pkg pkg-test install-dev ansible-test spdx spdx-check clean openapi-check
 
 all: build
 
@@ -32,8 +32,19 @@ vet:
 	$(GO) vet ./...
 
 # What every commit must pass (docs/WORKPLAN.md §1.2), plus gofmt.
-check: fmt-check vet test
+check: fmt-check vet test web-check-if-installed
 	$(GO) build ./...
+
+# Web UI checks (~25 s): generated API types up to date, typecheck, lint,
+# unit/component tests. Needs web/node_modules (`cd web && npm ci`).
+web-check:
+	cd web && npm run --silent check:api && npm run typecheck && npm run lint && npm test
+
+# `make check` runs web-check only where the npm dependencies are
+# installed, so Go-only worktrees keep a working `make check`.
+web-check-if-installed:
+	@if [ -d web/node_modules ]; then $(MAKE) --no-print-directory web-check; \
+	else echo "web-check skipped: web/node_modules missing (cd web && npm ci)"; fi
 
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal web/embed.go)" || { echo "gofmt needed:"; gofmt -l cmd internal web/embed.go; exit 1; }

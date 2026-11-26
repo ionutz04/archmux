@@ -179,7 +179,7 @@ Allowed via `virDomainQemuMonitorCommand` (go-libvirt), read-only by default: `q
 ### 5.4 Consoles
 
 - `POST /nodes/{node}/qemu/{vmid}/vncproxy` returns `{ticket, port}`. The ticket is a 60 s one-time HMAC token bound to the principal and vmid. The UI then opens `GET .../vncwebsocket?vncticket=...` (WebSocket, binary subprotocol), and the daemon connects to the VNC endpoint read from the **live** XML: a unix socket (new guests use `<graphics type='vnc'><listen type='socket'/></graphics>`) or a TCP address on localhost (adopted: `127.0.0.1:5900`). noVNC runs in the browser; there is no websockify.
-- Serial console: `termproxy` returns a ticket and `.../termproxy/ws` bridges to libvirt's console stream (`virDomainOpenConsole`) for `serial0`. xterm.js runs in the UI.
+- Serial console: `termproxy` returns a ticket and `.../termproxy/ws` bridges to libvirt's console stream (`virDomainOpenConsole`) for `serial0`. xterm.js runs in the UI. All terminal WebSockets (node shell, VM serial, CT console) speak one protocol (`internal/termws`, OpenAPI response `TermWebSocket`): binary frames carry terminal bytes both ways; client text frames are JSON control messages `{"type":"resize","cols":N,"rows":M}` and `{"type":"ping"}`.
 - The same ticket mechanism serves the CT console (`lxc-console` via pty) and the host shell (`login` as the PAM user, root only for root@pam, privilege `Sys.Console`).
 - Across nodes, the WebSocket is forwarded by the server's forwarding layer (HTTP Upgrade over the peer mTLS connection).
 

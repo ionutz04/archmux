@@ -268,10 +268,10 @@ func (h *realHarness) consoleSees(vmid int, mode, want string) {
 		h.t.Fatal(err)
 	}
 	defer c.Close(websocket.StatusNormalClosure, "")
-	c.Write(ctx, websocket.MessageText, []byte("1:120:40:"))
+	c.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":120,"rows":40}`))
 	go func() {
 		for i := 0; i < 10 && ctx.Err() == nil; i++ {
-			c.Write(ctx, websocket.MessageText, []byte("0:1:\r"))
+			c.Write(ctx, websocket.MessageBinary, []byte("\r"))
 			time.Sleep(time.Second)
 		}
 	}()

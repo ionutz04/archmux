@@ -12,8 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +21,7 @@ import (
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/termws"
 )
 
 // ---------------------------------------------------------------- tickets
@@ -203,7 +202,7 @@ func bridgePTY(ctx context.Context, c *websocket.Conn, argv []string) error {
 		for {
 			n, err := master.Read(buf)
 			if n > 0 {
-				if werr := c.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
+				if _, werr := (termws.Output{Ctx: ctx, Conn: c}).Write(buf[:n]); werr != nil {
 					cancel()
 					return
 				}
@@ -214,19 +213,10 @@ func bridgePTY(ctx context.Context, c *websocket.Conn, argv []string) error {
 			}
 		}
 	}()
-	// ws -> pty
+	// ws -> pty (termws protocol: binary input, JSON control frames)
 	go func() {
-		for {
-			_, data, err := c.Read(ctx)
-			if err != nil {
-				cancel()
-				return
-			}
-			if err := handleClientMsg(master, data); err != nil {
-				cancel()
-				return
-			}
-		}
+		_ = termws.ReadInput(ctx, c, master, func(cols, rows int) { _ = setWinsize(master, cols, rows) })
+		cancel()
 	}()
 	<-ctx.Done()
 	select {
@@ -240,40 +230,6 @@ func bridgePTY(ctx context.Context, c *websocket.Conn, argv []string) error {
 	case <-time.After(2 * time.Second):
 		_ = cmd.Process.Kill()
 		<-done
-	}
-	return nil
-}
-
-// handleClientMsg interprets "0:<len>:<data>", "1:<cols>:<rows>:" and "2".
-func handleClientMsg(master *os.File, msg []byte) error {
-	s := string(msg)
-	switch {
-	case strings.HasPrefix(s, "0:"):
-		rest := s[2:]
-		i := strings.IndexByte(rest, ':')
-		if i < 0 {
-			return errors.New("bad input message")
-		}
-		n, err := strconv.Atoi(rest[:i])
-		data := rest[i+1:]
-		if err != nil || n < 0 || n > len(data) {
-			return errors.New("bad input length")
-		}
-		_, err = master.Write([]byte(data[:n]))
-		return err
-	case strings.HasPrefix(s, "1:"):
-		f := strings.Split(s[2:], ":")
-		if len(f) < 2 {
-			return nil
-		}
-		cols, err1 := strconv.Atoi(f[0])
-		rows, err2 := strconv.Atoi(f[1])
-		if err1 == nil && err2 == nil && cols > 0 && rows > 0 && cols < 10000 && rows < 10000 {
-			_ = setWinsize(master, cols, rows)
-		}
-		return nil
-	case s == "2":
-		return nil
 	}
 	return nil
 }

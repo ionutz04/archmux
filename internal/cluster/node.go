@@ -717,7 +717,7 @@ func (n *Node) Members(_ context.Context) ([]api.ClusterNode, error) {
 func (n *Node) Status(ctx context.Context) (api.ClusterStatus, error) {
 	nodes, _ := n.Members(ctx)
 	ci := n.info()
-	st := api.ClusterStatus{ClusterID: ci.ClusterID, Name: ci.Name, Mode: "cluster", Nodes: nodes}
+	st := api.ClusterStatus{ClusterID: ci.ClusterID, Name: ci.Name, Mode: "cluster", Nodes: nodes, Policy: n.policy()}
 	if len(nodes) <= 1 {
 		st.Mode = "single"
 	}
@@ -728,6 +728,23 @@ func (n *Node) Status(ctx context.Context) (api.ClusterStatus, error) {
 		}
 	}
 	return st, nil
+}
+
+// policy is the read-only view of the join/discovery settings of this
+// node's config (ClusterStatus.policy, shown by the UI).
+func (n *Node) policy() *api.ClusterPolicy {
+	c := n.cfg.Cluster
+	p := &api.ClusterPolicy{
+		AutoAccept:        c.AutoAccept,
+		AcceptInvitations: c.Join.AcceptInvitations,
+		DiscoveryEnabled:  c.Discovery.Enabled,
+		DiscoveryTags:     append([]string(nil), c.Discovery.Tags...),
+		MaxVoters:         c.MaxVoters,
+	}
+	if d := c.Discovery.Interval.D(); d > 0 {
+		p.DiscoveryInterval = d.String()
+	}
+	return p
 }
 
 func (n *Node) nowUTC() time.Time { return time.Now().UTC() }

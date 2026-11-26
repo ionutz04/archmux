@@ -447,11 +447,8 @@ true AND the cluster option enable is set.`,
 			if err != nil {
 				return err
 			}
-			q := ""
-			if mt, ok := body["moveto"]; ok {
-				q = fmt.Sprintf("?moveto=%v", mt)
-				delete(body, "moveto")
-			}
+			mt, hasMove := body["moveto"]
+			delete(body, "moveto")
 			b, _ := json.Marshal(cur[pos])
 			var merged map[string]any
 			_ = json.Unmarshal(b, &merged)
@@ -464,7 +461,14 @@ true AND the cluster option enable is set.`,
 					merged[k] = fmt.Sprint(v)
 				}
 			}
-			return a.Do(c.Context(), "PUT", fmt.Sprintf("%s/%d%s", p, pos, q), merged, nil)
+			if hasMove {
+				n, err := strconv.Atoi(fmt.Sprint(mt))
+				if err != nil || n < 0 {
+					return usageError{fmt.Errorf("moveto must be a position >= 0")}
+				}
+				merged["moveto"] = n
+			}
+			return a.Do(c.Context(), "PUT", fmt.Sprintf("%s/%d", p, pos), merged, nil)
 		},
 	}, &cobra.Command{
 		Use: "delete <pos>", Short: "delete the rule at pos", Args: cobra.ExactArgs(1),

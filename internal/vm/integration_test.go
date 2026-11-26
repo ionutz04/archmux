@@ -499,20 +499,23 @@ func TestIntegrationLifecycle(t *testing.T) {
 		t.Errorf("reused ticket accepted: %v", err)
 	}
 
-	// serial console: termproxy ticket + "OK"
+	// serial console: termproxy ticket, termws protocol (binary input,
+	// JSON control); the guest may or may not echo within the timeout.
 	code, b = h.do("POST", vm+"/termproxy", nil)
 	if code != 200 {
 		t.Fatalf("termproxy: %d %s", code, b)
 	}
 	_ = json.Unmarshal(b, &tk)
 	c = h.ws("/nodes/ittest/qemu/9001/termproxy/ws?vncticket=" + tk.Ticket)
+	_ = c.Write(h.ctx, websocket.MessageText, []byte(`{"type":"resize","cols":80,"rows":24}`))
+	_ = c.Write(h.ctx, websocket.MessageBinary, []byte("\r"))
 	rctx, rcancel = context.WithTimeout(h.ctx, 10*time.Second)
-	_, data, err = c.Read(rctx)
+	typ, data, err := c.Read(rctx)
 	rcancel()
-	if err != nil || string(data) != "OK" {
-		t.Fatalf("termproxy: %q %v", data, err)
+	if err == nil && typ != websocket.MessageBinary {
+		t.Fatalf("termproxy output must be binary frames: %v %q", typ, data)
 	}
-	_ = c.Write(h.ctx, websocket.MessageText, []byte("0:1:\r"))
+	t.Logf("termproxy first output: %q %v", data, err)
 	_ = c.Close(websocket.StatusNormalClosure, "")
 
 	// hot-add a disk: allocated in a task, visible in the live XML, nothing pending

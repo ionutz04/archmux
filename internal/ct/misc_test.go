@@ -215,26 +215,3 @@ func TestTickets(t *testing.T) {
 		t.Fatal("expired ticket accepted")
 	}
 }
-
-func TestHandleClientMsg(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	if err := handleClientMsg(w, []byte("0:3:ls\nX")); err != nil {
-		t.Fatal(err)
-	}
-	if err := handleClientMsg(w, []byte("2")); err != nil {
-		t.Fatal(err)
-	}
-	if err := handleClientMsg(w, []byte("0:9:ab")); err == nil {
-		t.Fatal("length beyond data accepted")
-	}
-	w.Close()
-	b := make([]byte, 16)
-	n, _ := r.Read(b)
-	if string(b[:n]) != "ls\n" {
-		t.Fatalf("%q", b[:n])
-	}
-}

@@ -155,7 +155,10 @@ func TestFirewallAPIFlow(t *testing.T) {
 		t.Fatalf("rules (new rules go on top): %+v", rules)
 	}
 	// move rule 1 to the top
-	if c := e.call("PUT", "/cluster/firewall/rules/1?moveto=0", rules[1], nil); c != 204 {
+	mv := rules[1]
+	zero := 0
+	mv.MoveTo = &zero
+	if c := e.call("PUT", "/cluster/firewall/rules/1", mv, nil); c != 204 {
 		t.Fatalf("move: %d", c)
 	}
 	e.call("GET", "/cluster/firewall/rules", nil, &rules)

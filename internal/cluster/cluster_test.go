@@ -31,6 +31,10 @@ func TestSingleNode(t *testing.T) {
 	if st.Mode != "single" || !st.Quorate || st.Leader != "n1" || len(st.Nodes) != 1 || st.Nodes[0].Role != api.RoleVoter || !st.Nodes[0].Leader || st.ClusterID == "" {
 		t.Fatalf("status: %+v", st)
 	}
+	if p := st.Policy; p == nil || p.AutoAccept != n.cfg.Cluster.AutoAccept || p.AcceptInvitations != n.cfg.Cluster.Join.AcceptInvitations ||
+		p.MaxVoters != n.cfg.Cluster.MaxVoters || p.DiscoveryInterval != "200ms" || len(p.DiscoveryTags) != len(n.cfg.Cluster.Discovery.Tags) {
+		t.Fatalf("policy: %+v", st.Policy)
+	}
 	if _, err := n.node.Store().Get(ctx, store.KeyCACert); err != nil {
 		t.Fatalf("CA not seeded: %v", err)
 	}

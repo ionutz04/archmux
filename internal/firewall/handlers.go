@@ -193,6 +193,7 @@ type updated struct {
 // insertRule puts r at the top (Proxmox semantics) or replaces pos.
 func insertRule(rules []api.FirewallRule, r api.FirewallRule, pos int) ([]api.FirewallRule, error) {
 	r.Pos = 0
+	r.MoveTo = nil // write-only, never stored
 	switch {
 	case pos == -1:
 		return append([]api.FirewallRule{r}, rules...), nil
@@ -205,15 +206,15 @@ func insertRule(rules []api.FirewallRule, r api.FirewallRule, pos int) ([]api.Fi
 	}
 }
 
-// moveRule applies ?moveto=N for PUT.
-func moveRule(rules []api.FirewallRule, from int, r *server.Request) ([]api.FirewallRule, error) {
-	mt := r.HTTP.URL.Query().Get("moveto")
-	if mt == "" {
+// moveRule applies the body field moveto (api.FirewallRule.MoveTo) of a
+// PUT .../rules/{pos}: the updated rule is moved to that position.
+func moveRule(rules []api.FirewallRule, from int, moveto *int) ([]api.FirewallRule, error) {
+	if moveto == nil {
 		return rules, nil
 	}
-	to, err := strconv.Atoi(mt)
-	if err != nil || to < 0 {
-		return nil, api.BadRequest("invalid moveto")
+	to := *moveto
+	if to < 0 {
+		return nil, api.Validation(map[string]string{"moveto": "must be >= 0"})
 	}
 	if to >= len(rules) {
 		to = len(rules) - 1
@@ -256,7 +257,7 @@ func (m *Module) clusterRuleOp(r *server.Request, group string, pos int) (any, e
 			return err
 		}
 		if pos >= 0 {
-			if nr, err = moveRule(nr, pos, r); err != nil {
+			if nr, err = moveRule(nr, pos, rule.MoveTo); err != nil {
 				return err
 			}
 		}
@@ -308,7 +309,7 @@ func (m *Module) levelRuleOp(r *server.Request, l level, pos int) (any, error) {
 			return err
 		}
 		if pos >= 0 {
-			if nr, err = moveRule(nr, pos, r); err != nil {
+			if nr, err = moveRule(nr, pos, rule.MoveTo); err != nil {
 				return err
 			}
 		}
