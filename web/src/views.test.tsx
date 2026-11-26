@@ -128,3 +128,13 @@ describe("object view", () => {
     expect(await screen.findByText("summary-body")).toBeInTheDocument();
   });
 });
+
+describe("node shell", () => {
+  it("explains the PAM requirement to a Tailscale user instead of failing with 403", async () => {
+    rec = recordRequests();
+    renderApp("/node/omarchyhq/shell");
+    expect(await screen.findByTestId("shell-needs-pam")).toBeInTheDocument();
+    await rec.settle();
+    expect(rec.find("POST", "/api/v1/nodes/omarchyhq/termproxy")).toHaveLength(0);
+  });
+});

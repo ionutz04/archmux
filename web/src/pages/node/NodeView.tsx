@@ -51,10 +51,28 @@ import { StatusBadge } from "../../components/StatusIcon";
 import { TaskTable } from "../../components/tasks/TaskTable";
 import { formatBytes, formatDate, formatPercent, formatUptime } from "../../lib/format";
 import { useActionCallbacks } from "../../lib/query";
+import { useAuth } from "../../auth/AuthContext";
 import { useGuestOptions } from "../../lib/options";
 import { CreateDialogs, type CreateKind } from "../../layout/CreateDialogs";
 
 const XtermConsole = lazy(() => import("../../components/console/XtermConsole"));
+
+/**
+ * The host shell runs as the caller's unix account, so only PAM users get one
+ * (root@pam is root). Tailscale and token principals would only get a 403;
+ * say why instead of opening a terminal that cannot connect.
+ */
+function HostShell({ node }: { node: string }) {
+  const { me } = useAuth();
+  if (!/@pam$/.test(me.userid ?? "")) {
+    return (
+      <Alert color="gray" title="The host shell needs a PAM login" data-testid="shell-needs-pam">
+        You are signed in as {me.userid}, which has no unix account on {node}. Log in with the pam realm (for example root@pam) to open a shell, or use the VM and container consoles.
+      </Alert>
+    );
+  }
+  return <XtermConsole target={{ kind: "host", node }} />;
+}
 const FirewallPanel = lazy(() => import("../firewall/FirewallPanel"));
 const NetworkEditor = lazy(() => import("../network/NetworkEditor"));
 const AdoptWizard = lazy(() => import("./AdoptWizard"));
@@ -106,7 +124,7 @@ export default function NodeView() {
         }
         tabs={[
           { value: "summary", label: "Summary", icon: <IconList {...ic} />, render: () => <NodeSummary node={node} /> },
-          { value: "shell", label: "Shell", icon: <IconTerminal2 {...ic} />, render: () => <XtermConsole target={{ kind: "host", node }} /> },
+          { value: "shell", label: "Shell", icon: <IconTerminal2 {...ic} />, render: () => <HostShell node={node} /> },
           { value: "services", label: "System", icon: <IconSettings {...ic} />, render: () => <Services node={node} />, section: "System" },
           { value: "network", label: "Network", icon: <IconNetwork {...ic} />, render: () => <NetworkEditor node={node} /> },
           { value: "dns", label: "DNS", icon: <IconWorldWww {...ic} />, render: () => <DNS node={node} /> },
