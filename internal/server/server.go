@@ -367,3 +367,7 @@ func WriteError(w http.ResponseWriter, err error) { writeError(w, err) }
 
 // WriteJSON writes v with the given status (for Raw handlers).
 func WriteJSON(w http.ResponseWriter, status int, v any) { writeJSON(w, status, v) }
+
+// PeerUID returns the SO_PEERCRED uid of a unix socket connection (-1 and
+// an error when unavailable). Used by archmox-proxy for its serve socket.
+func PeerUID(c *net.UnixConn) (int, error) { return peerUID(c) }
