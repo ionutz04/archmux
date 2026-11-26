@@ -40,6 +40,7 @@ type blockDev struct {
 	Rota        bool       `json:"rota"`
 	Tran        string     `json:"tran"`
 	FSType      string     `json:"fstype"`
+	PTType      string     `json:"pttype"`
 	Mountpoint  string     `json:"mountpoint"`
 	Mountpoints []string   `json:"mountpoints"`
 	Children    []blockDev `json:"children"`
@@ -47,7 +48,7 @@ type blockDev struct {
 
 // lsblkJSON returns `lsblk -J` output (replaceable in tests).
 var lsblkJSON = func(ctx context.Context) ([]byte, error) {
-	return run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,FSTYPE,MOUNTPOINTS")
+	return run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,FSTYPE,PTTYPE,MOUNTPOINTS")
 }
 
 func readBlockDevs(ctx context.Context) ([]blockDev, error) {
@@ -121,6 +122,8 @@ func (d blockDev) usage() string {
 		return "partitions"
 	case fs:
 		return d.FSType
+	case d.PTType != "":
+		return d.PTType + " partition table"
 	}
 	return ""
 }
