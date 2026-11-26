@@ -1,4 +1,6 @@
 d /etc/archmox                0750 root    archmox -
+# archmox-proxy runs as user archmox and reads the config; pacman installs it root:root.
+z /etc/archmox/archmox.yaml   0640 root    archmox -
 d /run/archmox                0750 root    archmox -
 d /run/archmox/proxy          0700 archmox archmox -
 d /var/lib/archmox            0700 root    root    -

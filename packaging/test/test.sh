@@ -107,5 +107,10 @@ rm -rf "$proc/100"
 out="$(PROC_ROOT="$proc" "$lib/qemu-check")"
 check "qemu-check clean message"         grep -q 'no running VM' <<<"$out"
 
+# ---- tmpfiles ------------------------------------------------------------
+# archmox-proxy (User=archmox) must be able to read the config.
+check "tmpfiles: config readable by group archmox" \
+  grep -Eq '^z[[:space:]]+/etc/archmox/archmox.yaml[[:space:]]+0640[[:space:]]+root[[:space:]]+archmox' "$here/../archmox.tmpfiles"
+
 echo
 (( fails == 0 )) && echo "all packaging tests passed" || { echo "$fails failed"; exit 1; }
