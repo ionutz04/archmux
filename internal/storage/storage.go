@@ -25,12 +25,12 @@ import (
 
 // Features a volume supports on its storage.
 type Features struct {
-	Snapshot      bool     `json:"snapshot"`
-	SnapshotVMState bool   `json:"snapshot_vmstate"` // RAM state can be saved alongside (qcow2 internal)
-	Clone         bool     `json:"clone"`
-	LinkedClone   bool     `json:"linked_clone"`
-	Resize        bool     `json:"resize"`
-	Formats       []string `json:"formats"`
+	Snapshot        bool     `json:"snapshot"`
+	SnapshotVMState bool     `json:"snapshot_vmstate"` // RAM state can be saved alongside (qcow2 internal)
+	Clone           bool     `json:"clone"`
+	LinkedClone     bool     `json:"linked_clone"`
+	Resize          bool     `json:"resize"`
+	Formats         []string `json:"formats"`
 }
 
 // Plugin implements one storage type. Plugins are stateless; cfg carries

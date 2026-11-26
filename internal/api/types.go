@@ -74,12 +74,12 @@ type VMConfig struct {
 	OSType string `json:"ostype,omitempty"`
 	// Machine: "q35" | "i440fx" | a pinned version such as "pc-q35-11.1".
 	// On create, "q35" is resolved and pinned to the current QEMU version.
-	Machine    string      `json:"machine,omitempty"`
-	BIOS       string      `json:"bios,omitempty"` // seabios | ovmf
-	EFIDisk    *DiskConfig `json:"efidisk,omitempty"`
-	SecureBoot bool        `json:"secureboot,omitempty"`
-	TPM        *TPMConfig  `json:"tpm,omitempty"`
-	CPU        CPUConfig   `json:"cpu"`
+	Machine    string       `json:"machine,omitempty"`
+	BIOS       string       `json:"bios,omitempty"` // seabios | ovmf
+	EFIDisk    *DiskConfig  `json:"efidisk,omitempty"`
+	SecureBoot bool         `json:"secureboot,omitempty"`
+	TPM        *TPMConfig   `json:"tpm,omitempty"`
+	CPU        CPUConfig    `json:"cpu"`
 	Memory     MemoryConfig `json:"memory"`
 	// Disks keyed by slot: virtio0..15, scsi0..30, sata0..5, ide0..3, unused0..N.
 	Disks map[string]DiskConfig `json:"disks,omitempty"`
@@ -111,10 +111,10 @@ type CPUConfig struct {
 }
 
 type MemoryConfig struct {
-	SizeMiB    int  `json:"size"`              // MiB
-	Balloon    int  `json:"balloon,omitempty"` // min MiB; 0 = balloon device without target
-	Shared     bool `json:"shared,omitempty"`  // memfd + access=shared (needed for virtiofs)
-	Hugepages  bool `json:"hugepages,omitempty"`
+	SizeMiB   int  `json:"size"`              // MiB
+	Balloon   int  `json:"balloon,omitempty"` // min MiB; 0 = balloon device without target
+	Shared    bool `json:"shared,omitempty"`  // memfd + access=shared (needed for virtiofs)
+	Hugepages bool `json:"hugepages,omitempty"`
 }
 
 type TPMConfig struct {
@@ -202,7 +202,7 @@ type CloudInitConfig struct {
 }
 
 type CloudInitIP struct {
-	IP  string `json:"ip,omitempty"`  // "dhcp" | "10.0.0.5/24"
+	IP  string `json:"ip,omitempty"` // "dhcp" | "10.0.0.5/24"
 	GW  string `json:"gw,omitempty"`
 	IP6 string `json:"ip6,omitempty"` // "dhcp" | "auto" | "fd00::5/64"
 	GW6 string `json:"gw6,omitempty"`
@@ -262,32 +262,32 @@ type Snapshot struct {
 // ---------------------------------------------------------------- Containers
 
 type CTConfig struct {
-	VMID         VMID                    `json:"vmid"`
-	Hostname     string                  `json:"hostname"`
-	Node         string                  `json:"node"`
-	Description  string                  `json:"description,omitempty"`
-	Tags         []string                `json:"tags,omitempty"`
-	OSType       string                  `json:"ostype,omitempty"` // autodetected: debian|ubuntu|alpine|archlinux|fedora|...
-	Arch         string                  `json:"arch,omitempty"`   // amd64
-	Unprivileged bool                    `json:"unprivileged"`
-	Features     CTFeatures              `json:"features"`
-	Cores        int                     `json:"cores,omitempty"`
-	CPULimit     float64                 `json:"cpulimit,omitempty"`
-	CPUUnits     int                     `json:"cpuunits,omitempty"`
-	MemoryMiB    int                     `json:"memory"`
-	SwapMiB      int                     `json:"swap"`
-	RootFS       MountPoint              `json:"rootfs"`
-	MountPoints  map[string]MountPoint   `json:"mountpoints,omitempty"` // mp0..mp255
-	Nets         map[string]CTNICConfig  `json:"nets,omitempty"`        // net0..
-	Nameserver   string                  `json:"nameserver,omitempty"`
-	SearchDomain string                  `json:"searchdomain,omitempty"`
-	OnBoot       bool                    `json:"onboot"`
-	Startup      StartupOrder            `json:"startup,omitempty"`
-	Protection   bool                    `json:"protection,omitempty"`
-	Template     bool                    `json:"template,omitempty"`
-	Lock         string                  `json:"lock,omitempty"`
-	ManagedBy    string                  `json:"managed_by,omitempty"`
-	Digest       string                  `json:"digest,omitempty"`
+	VMID         VMID                   `json:"vmid"`
+	Hostname     string                 `json:"hostname"`
+	Node         string                 `json:"node"`
+	Description  string                 `json:"description,omitempty"`
+	Tags         []string               `json:"tags,omitempty"`
+	OSType       string                 `json:"ostype,omitempty"` // autodetected: debian|ubuntu|alpine|archlinux|fedora|...
+	Arch         string                 `json:"arch,omitempty"`   // amd64
+	Unprivileged bool                   `json:"unprivileged"`
+	Features     CTFeatures             `json:"features"`
+	Cores        int                    `json:"cores,omitempty"`
+	CPULimit     float64                `json:"cpulimit,omitempty"`
+	CPUUnits     int                    `json:"cpuunits,omitempty"`
+	MemoryMiB    int                    `json:"memory"`
+	SwapMiB      int                    `json:"swap"`
+	RootFS       MountPoint             `json:"rootfs"`
+	MountPoints  map[string]MountPoint  `json:"mountpoints,omitempty"` // mp0..mp255
+	Nets         map[string]CTNICConfig `json:"nets,omitempty"`        // net0..
+	Nameserver   string                 `json:"nameserver,omitempty"`
+	SearchDomain string                 `json:"searchdomain,omitempty"`
+	OnBoot       bool                   `json:"onboot"`
+	Startup      StartupOrder           `json:"startup,omitempty"`
+	Protection   bool                   `json:"protection,omitempty"`
+	Template     bool                   `json:"template,omitempty"`
+	Lock         string                 `json:"lock,omitempty"`
+	ManagedBy    string                 `json:"managed_by,omitempty"`
+	Digest       string                 `json:"digest,omitempty"`
 }
 
 type CTFeatures struct {
@@ -345,13 +345,13 @@ type CTStatus struct {
 
 // CTTemplate is an entry of the downloadable template index (aplinfo-like).
 type CTTemplate struct {
-	Name     string `json:"template"` // e.g. "debian-13-default_amd64.tar.xz"
-	OS       string `json:"os"`
-	Version  string `json:"version"`
-	Arch     string `json:"arch"`
-	URL      string `json:"url"`
-	SHA256   string `json:"sha256,omitempty"`
-	Source   string `json:"source"` // "lxc-images" | "custom"
+	Name    string `json:"template"` // e.g. "debian-13-default_amd64.tar.xz"
+	OS      string `json:"os"`
+	Version string `json:"version"`
+	Arch    string `json:"arch"`
+	URL     string `json:"url"`
+	SHA256  string `json:"sha256,omitempty"`
+	Source  string `json:"source"` // "lxc-images" | "custom"
 }
 
 // ---------------------------------------------------------------- Storage
@@ -576,10 +576,10 @@ type ClusterNode struct {
 type PendingState string
 
 const (
-	PendingDiscovered   PendingState = "pending"      // seen on the tailnet, awaiting an admin
-	PendingJoining      PendingState = "joining"      // accepted, join handshake in progress
-	PendingRejected     PendingState = "rejected"     // an admin rejected it; hidden unless ?all=1
-	PendingIncompatible PendingState = "incompatible" // protocol mismatch or VMID conflict
+	PendingDiscovered   PendingState = "pending"       // seen on the tailnet, awaiting an admin
+	PendingJoining      PendingState = "joining"       // accepted, join handshake in progress
+	PendingRejected     PendingState = "rejected"      // an admin rejected it; hidden unless ?all=1
+	PendingIncompatible PendingState = "incompatible"  // protocol mismatch or VMID conflict
 	PendingAwaitConsent PendingState = "await_consent" // candidate requires local approval of the invitation
 )
 
@@ -624,23 +624,23 @@ type ClusterStatus struct {
 
 // Resource is one row of GET /cluster/resources (the UI tree).
 type Resource struct {
-	ID       string    `json:"id"` // "node/omarchyhq", "qemu/100", "lxc/101", "storage/omarchyhq/local", "network/omarchyhq/default"
-	Type     string    `json:"type"`
-	Node     string    `json:"node"`
-	VMID     VMID      `json:"vmid,omitempty"`
-	Name     string    `json:"name,omitempty"`
-	Status   string    `json:"status"`
-	CPU      float64   `json:"cpu,omitempty"`
-	MaxCPU   int       `json:"maxcpu,omitempty"`
-	Mem      int64     `json:"mem,omitempty"`
-	MaxMem   int64     `json:"maxmem,omitempty"`
-	Disk     int64     `json:"disk,omitempty"`
-	MaxDisk  int64     `json:"maxdisk,omitempty"`
-	Uptime   int64     `json:"uptime,omitempty"`
-	Tags     []string  `json:"tags,omitempty"`
-	Template bool      `json:"template,omitempty"`
-	Storage  string    `json:"storage,omitempty"`
-	Lock     string    `json:"lock,omitempty"`
+	ID       string   `json:"id"` // "node/omarchyhq", "qemu/100", "lxc/101", "storage/omarchyhq/local", "network/omarchyhq/default"
+	Type     string   `json:"type"`
+	Node     string   `json:"node"`
+	VMID     VMID     `json:"vmid,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Status   string   `json:"status"`
+	CPU      float64  `json:"cpu,omitempty"`
+	MaxCPU   int      `json:"maxcpu,omitempty"`
+	Mem      int64    `json:"mem,omitempty"`
+	MaxMem   int64    `json:"maxmem,omitempty"`
+	Disk     int64    `json:"disk,omitempty"`
+	MaxDisk  int64    `json:"maxdisk,omitempty"`
+	Uptime   int64    `json:"uptime,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	Template bool     `json:"template,omitempty"`
+	Storage  string   `json:"storage,omitempty"`
+	Lock     string   `json:"lock,omitempty"`
 }
 
 // GuestIndexEntry is the cluster-wide VMID reservation (store /cluster/vmids/<vmid>).
@@ -792,14 +792,14 @@ type Event struct {
 // ---------------------------------------------------------------- Adoption
 
 type AdoptCandidate struct {
-	Kind     string        `json:"kind"` // vm | network | storage
-	Name     string        `json:"name"`
-	UUID     string        `json:"uuid,omitempty"`
-	State    string        `json:"state"`
-	Managed  bool          `json:"managed"`           // already adopted
-	VMID     VMID          `json:"vmid,omitempty"`    // proposed or actual
-	Disks    []AdoptDisk   `json:"disks,omitempty"`
-	Issues   []AdoptIssue  `json:"issues,omitempty"`
+	Kind    string       `json:"kind"` // vm | network | storage
+	Name    string       `json:"name"`
+	UUID    string       `json:"uuid,omitempty"`
+	State   string       `json:"state"`
+	Managed bool         `json:"managed"`        // already adopted
+	VMID    VMID         `json:"vmid,omitempty"` // proposed or actual
+	Disks   []AdoptDisk  `json:"disks,omitempty"`
+	Issues  []AdoptIssue `json:"issues,omitempty"`
 }
 
 type AdoptDisk struct {
@@ -882,24 +882,24 @@ type ApplyRequest struct {
 	// Prune deletes resources with managed_by == Owner that are not listed.
 	Prune bool `json:"prune,omitempty"`
 	// Owner tags created/updated resources (default "config" from the file, "ansible" from the role).
-	Owner     string          `json:"owner,omitempty"`
-	Storages  []StorageConfig `json:"storages,omitempty"`
-	Networks  []NetworkConfig `json:"networks,omitempty"`
-	Users     []User          `json:"users,omitempty"`
-	Groups    []Group         `json:"groups,omitempty"`
-	Roles     []Role          `json:"roles,omitempty"`
-	ACL       []ACLEntry      `json:"acl,omitempty"`
-	VMs       []VMConfig      `json:"vms,omitempty"`
-	CTs       []CTConfig      `json:"cts,omitempty"`
-	BackupJobs []BackupJob    `json:"backup_jobs,omitempty"`
+	Owner      string          `json:"owner,omitempty"`
+	Storages   []StorageConfig `json:"storages,omitempty"`
+	Networks   []NetworkConfig `json:"networks,omitempty"`
+	Users      []User          `json:"users,omitempty"`
+	Groups     []Group         `json:"groups,omitempty"`
+	Roles      []Role          `json:"roles,omitempty"`
+	ACL        []ACLEntry      `json:"acl,omitempty"`
+	VMs        []VMConfig      `json:"vms,omitempty"`
+	CTs        []CTConfig      `json:"cts,omitempty"`
+	BackupJobs []BackupJob     `json:"backup_jobs,omitempty"`
 }
 
 type ApplyChange struct {
-	Kind   string            `json:"kind"`   // storage | network | user | group | role | acl | vm | ct | backup_job
-	ID     string            `json:"id"`
-	Action string            `json:"action"` // create | update | delete | noop
-	Fields map[string]string `json:"fields,omitempty"` // field -> "old => new" (secrets redacted)
-	Pending bool             `json:"pending,omitempty"` // takes effect after guest restart / network apply
+	Kind    string            `json:"kind"` // storage | network | user | group | role | acl | vm | ct | backup_job
+	ID      string            `json:"id"`
+	Action  string            `json:"action"`            // create | update | delete | noop
+	Fields  map[string]string `json:"fields,omitempty"`  // field -> "old => new" (secrets redacted)
+	Pending bool              `json:"pending,omitempty"` // takes effect after guest restart / network apply
 }
 
 type ApplyResult struct {

@@ -15,15 +15,15 @@ import (
 )
 
 const (
-	DefaultPath        = "/etc/archmox/archmox.yaml"
-	DefaultStateDir    = "/var/lib/archmox"
-	DefaultRunDir      = "/run/archmox"
-	DefaultSocket      = "/run/archmox/archmoxd.sock"
-	DefaultProxySocket = "/run/archmox/proxy/proxy.sock"
-	DefaultClusterPort = 8007
-	DefaultServePort   = 8006
-	DefaultTSSocket    = "/run/tailscale/tailscaled.sock"
-	DefaultLibvirtURI  = "qemu:///system"
+	DefaultPath         = "/etc/archmox/archmox.yaml"
+	DefaultStateDir     = "/var/lib/archmox"
+	DefaultRunDir       = "/run/archmox"
+	DefaultSocket       = "/run/archmox/archmoxd.sock"
+	DefaultProxySocket  = "/run/archmox/proxy/proxy.sock"
+	DefaultClusterPort  = 8007
+	DefaultServePort    = 8006
+	DefaultTSSocket     = "/run/tailscale/tailscaled.sock"
+	DefaultLibvirtURI   = "qemu:///system"
 	DefaultDiscoveryTag = "tag:archmox"
 )
 
@@ -160,7 +160,7 @@ type LibvirtConfig struct {
 }
 
 type LXCConfig struct {
-	Path        string `yaml:"path" json:"path"` // lxc.lxcpath
+	Path          string `yaml:"path" json:"path"` // lxc.lxcpath
 	TemplateIndex string `yaml:"template_index" json:"template_index"`
 }
 

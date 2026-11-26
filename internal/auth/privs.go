@@ -6,25 +6,25 @@ type Priv string
 
 const (
 	// Guests (/vms, /vms/{vmid}) - VMs and containers share these.
-	VMAllocate      Priv = "VM.Allocate"
-	VMAudit         Priv = "VM.Audit"
-	VMBackup        Priv = "VM.Backup"
-	VMClone         Priv = "VM.Clone"
-	VMConfigCDROM   Priv = "VM.Config.CDROM"
-	VMConfigCPU     Priv = "VM.Config.CPU"
-	VMConfigCloudinit Priv = "VM.Config.Cloudinit"
-	VMConfigDisk    Priv = "VM.Config.Disk"
-	VMConfigHWType  Priv = "VM.Config.HWType"
-	VMConfigMemory  Priv = "VM.Config.Memory"
-	VMConfigNetwork Priv = "VM.Config.Network"
-	VMConfigOptions Priv = "VM.Config.Options"
-	VMConsole       Priv = "VM.Console"
-	VMMigrate       Priv = "VM.Migrate"
-	VMMonitor       Priv = "VM.Monitor"
-	VMPowerMgmt     Priv = "VM.PowerMgmt"
-	VMSnapshot      Priv = "VM.Snapshot"
+	VMAllocate         Priv = "VM.Allocate"
+	VMAudit            Priv = "VM.Audit"
+	VMBackup           Priv = "VM.Backup"
+	VMClone            Priv = "VM.Clone"
+	VMConfigCDROM      Priv = "VM.Config.CDROM"
+	VMConfigCPU        Priv = "VM.Config.CPU"
+	VMConfigCloudinit  Priv = "VM.Config.Cloudinit"
+	VMConfigDisk       Priv = "VM.Config.Disk"
+	VMConfigHWType     Priv = "VM.Config.HWType"
+	VMConfigMemory     Priv = "VM.Config.Memory"
+	VMConfigNetwork    Priv = "VM.Config.Network"
+	VMConfigOptions    Priv = "VM.Config.Options"
+	VMConsole          Priv = "VM.Console"
+	VMMigrate          Priv = "VM.Migrate"
+	VMMonitor          Priv = "VM.Monitor"
+	VMPowerMgmt        Priv = "VM.PowerMgmt"
+	VMSnapshot         Priv = "VM.Snapshot"
 	VMSnapshotRollback Priv = "VM.Snapshot.Rollback"
-	VMGuestAgent    Priv = "VM.GuestAgent"
+	VMGuestAgent       Priv = "VM.GuestAgent"
 
 	// Storage (/storage, /storage/{id})
 	DatastoreAllocate         Priv = "Datastore.Allocate"
@@ -39,7 +39,7 @@ const (
 
 	// Nodes (/nodes, /nodes/{node})
 	SysAudit     Priv = "Sys.Audit"
-	SysModify    Priv = "Sys.Modify" // network apply, services, firewall, adoption
+	SysModify    Priv = "Sys.Modify"  // network apply, services, firewall, adoption
 	SysConsole   Priv = "Sys.Console" // host shell
 	SysPowerMgmt Priv = "Sys.PowerMgmt"
 	SysSyslog    Priv = "Sys.Syslog"
@@ -71,12 +71,12 @@ var AllPrivs = []Priv{
 var BuiltinRoles = map[string][]Priv{
 	"Administrator": AllPrivs,
 	"NoAccess":      {},
-	"Auditor": {VMAudit, DatastoreAudit, NetworkAudit, SysAudit, ClusterAudit},
+	"Auditor":       {VMAudit, DatastoreAudit, NetworkAudit, SysAudit, ClusterAudit},
 	"VMAdmin": {VMAllocate, VMAudit, VMBackup, VMClone, VMConfigCDROM, VMConfigCPU, VMConfigCloudinit,
 		VMConfigDisk, VMConfigHWType, VMConfigMemory, VMConfigNetwork, VMConfigOptions, VMConsole,
 		VMMigrate, VMMonitor, VMPowerMgmt, VMSnapshot, VMSnapshotRollback, VMGuestAgent},
-	"VMPowerUser": {VMAudit, VMConsole, VMPowerMgmt, VMBackup, VMSnapshot, VMClone},
-	"VMUser":      {VMAudit, VMConsole, VMPowerMgmt, VMConfigCDROM, VMBackup},
+	"VMPowerUser":    {VMAudit, VMConsole, VMPowerMgmt, VMBackup, VMSnapshot, VMClone},
+	"VMUser":         {VMAudit, VMConsole, VMPowerMgmt, VMConfigCDROM, VMBackup},
 	"DatastoreAdmin": {DatastoreAllocate, DatastoreAllocateSpace, DatastoreAllocateTemplate, DatastoreAudit},
 	"DatastoreUser":  {DatastoreAllocateSpace, DatastoreAudit},
 	"NetworkAdmin":   {NetworkUse, NetworkAudit, NetworkModify},

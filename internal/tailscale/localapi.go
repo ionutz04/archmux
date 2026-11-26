@@ -69,9 +69,9 @@ type Status struct {
 
 type WhoIs struct {
 	Node *struct {
-		ID       int64    `json:"ID"`
-		Name     string   `json:"Name"` // FQDN with trailing dot
-		Tags     []string `json:"Tags"`
+		ID        int64    `json:"ID"`
+		Name      string   `json:"Name"` // FQDN with trailing dot
+		Tags      []string `json:"Tags"`
 		Addresses []string `json:"Addresses"`
 	} `json:"Node"`
 	UserProfile *struct {

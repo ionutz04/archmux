@@ -72,9 +72,9 @@ const (
 
 // ConnInfo is what the daemon knows about the transport of a request.
 type ConnInfo struct {
-	PeerUID      int  // SO_PEERCRED uid on unix sockets, -1 otherwise
-	FromProxy    bool // PeerUID == uid of the archmox user
-	ClusterPeer  string // node name when the request came over the cluster port (mTLS)
+	PeerUID     int    // SO_PEERCRED uid on unix sockets, -1 otherwise
+	FromProxy   bool   // PeerUID == uid of the archmox user
+	ClusterPeer string // node name when the request came over the cluster port (mTLS)
 }
 
 // Authenticator turns a request into a Principal. Returns *api.Error 401
