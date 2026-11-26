@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 	"os/user"
 	"strconv"
 	"syscall"
+	"time"
 
 	"archmox.dev/archmox/internal/access"
 	"archmox.dev/archmox/internal/adopt"
@@ -35,7 +37,9 @@ import (
 	"archmox.dev/archmox/internal/proxy"
 	"archmox.dev/archmox/internal/server"
 	"archmox.dev/archmox/internal/storage"
+	"archmox.dev/archmox/internal/store"
 	"archmox.dev/archmox/internal/system"
+	"archmox.dev/archmox/internal/tasks"
 	"archmox.dev/archmox/internal/version"
 	"archmox.dev/archmox/internal/vm"
 )
@@ -60,9 +64,11 @@ func main() {
 		return
 	case "check":
 		_, err = config.Load(*cfgPath)
-		if err == nil {
-			fmt.Println("config OK")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, config.FormatError(err))
+			os.Exit(1)
 		}
+		fmt.Println("config OK")
 	case "proxy":
 		var cfg *config.Config
 		if cfg, err = config.Load(*cfgPath); err == nil {
@@ -87,11 +93,65 @@ func usage() {
 func runDaemon(ctx context.Context, cfgPath string, log *slog.Logger, routesOnly bool) error {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return err
+		return errors.New(config.FormatError(err))
+	}
+	log = newLogger(cfg.Log.Level)
+	if routesOnly {
+		// Route listing needs no state: use an in-memory store and a
+		// throwaway task directory so it works as any user.
+		dir, err := os.MkdirTemp("", "archmoxd-routes-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		cfg.Paths.StateDir = dir
+		srv, closeFn, err := buildServer(ctx, cfg, store.NewMemory(), slog.New(slog.DiscardHandler))
+		if err != nil {
+			return err
+		}
+		defer closeFn()
+		for _, rt := range srv.Routes() {
+			fmt.Printf("%-6s %s%s\n", rt.Method, server.Prefix, rt.Pattern)
+		}
+		return nil
 	}
 	st, err := cluster.OpenStore(ctx, cfg, log)
 	if err != nil {
 		return err
+	}
+	srv, closeFn, err := buildServer(ctx, cfg, st, log)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	if err := srv.Start(ctx); err != nil {
+		return err
+	}
+	defer srv.Stop(context.Background())
+	log.Info("archmoxd started", "node", cfg.Node.Name, "socket", cfg.Listen.Socket, "version", version.Version)
+	return srv.ServeUnix(ctx, cfg.Listen.Socket)
+}
+
+// buildServer wires every module into a server and runs Init (which
+// registers all routes). closeFn releases the task manager.
+func buildServer(ctx context.Context, cfg *config.Config, st store.Store, log *slog.Logger) (*server.Server, func(), error) {
+	bus := events.NewBus()
+	tm, err := tasks.Open(tasks.Options{
+		Dir:        cfg.StateFile("tasks"),
+		Node:       cfg.Node.Name,
+		MaxWorkers: cfg.Tasks.MaxWorkers,
+		KeepFor:    cfg.Tasks.KeepFor.D(),
+		Store:      st,
+		Events:     bus,
+		Log:        log,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	closeFn := func() {
+		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = tm.Close(cctx)
 	}
 
 	// Leaf modules first; constructors receive the consumer contracts of the
@@ -110,8 +170,8 @@ func runDaemon(ctx context.Context, cfgPath string, log *slog.Logger, routesOnly
 		Config: cfg,
 		Node:   cfg.Node.Name,
 		Store:  st,
-		Tasks:  nil, // TODO(WP-core): tasks.NewManager(cfg)
-		Events: events.NewBus(),
+		Tasks:  tm,
+		Events: bus,
 		RBAC:   accessMod,
 		Apply:  apply.NewRegistry(),
 		Log:    log,
@@ -130,18 +190,15 @@ func runDaemon(ctx context.Context, cfgPath string, log *slog.Logger, routesOnly
 		srv.Forward = svc.Forward
 	}
 	if err := srv.Init(ctx); err != nil {
-		return err
+		closeFn()
+		return nil, nil, err
 	}
-	if routesOnly {
-		for _, rt := range srv.Routes() {
-			fmt.Printf("%-6s %s%s\n", rt.Method, server.Prefix, rt.Pattern)
-		}
-		return nil
-	}
-	if err := srv.Start(ctx); err != nil {
-		return err
-	}
-	defer srv.Stop(context.Background())
-	log.Info("archmoxd started", "node", cfg.Node.Name, "socket", cfg.Listen.Socket, "version", version.Version)
-	return srv.ServeUnix(ctx, cfg.Listen.Socket)
+	return srv, closeFn, nil
+}
+
+// newLogger builds the stderr logger (journald adds timestamps).
+func newLogger(level string) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
 }

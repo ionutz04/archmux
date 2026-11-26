@@ -23,6 +23,12 @@ const Prefix = "/api/v1"
 
 type connInfoKey struct{}
 
+// WithConnInfo attaches transport identity to a context. ServeUnix does
+// this for every connection; tests and other listeners use it explicitly.
+func WithConnInfo(ctx context.Context, ci auth.ConnInfo) context.Context {
+	return context.WithValue(ctx, connInfoKey{}, ci)
+}
+
 // Server is the privileged API server. Skeleton implementation: routing,
 // authentication hook, permission hook, encoding. WP-core completes it
 // (cluster forwarding, access log, metrics, graceful shutdown of tasks).
@@ -57,13 +63,37 @@ func (s *Server) Init(ctx context.Context) error {
 		m.Routes(s)
 	}
 	for _, rt := range s.routes {
-		rt := rt
-		s.mux.HandleFunc(rt.Method+" "+Prefix+rt.Pattern, func(w http.ResponseWriter, r *http.Request) {
-			s.dispatch(w, r, rt)
-		})
+		if err := s.handle(rt); err != nil {
+			return err
+		}
 	}
 	return nil
 }
+
+// handle registers one route. ServeMux panics on invalid or conflicting
+// patterns; that is turned into an error naming the route.
+func (s *Server) handle(rt Route) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("route %s %s: %v", rt.Method, rt.Pattern, r)
+		}
+	}()
+	switch rt.Method {
+	case "GET", "POST", "PUT", "DELETE", "PATCH":
+	default:
+		return fmt.Errorf("route %s %s: unsupported method", rt.Method, rt.Pattern)
+	}
+	if rt.Handler == nil {
+		return fmt.Errorf("route %s %s: nil handler", rt.Method, rt.Pattern)
+	}
+	s.mux.HandleFunc(rt.Method+" "+Prefix+rt.Pattern, func(w http.ResponseWriter, r *http.Request) {
+		s.dispatch(w, r, rt)
+	})
+	return nil
+}
+
+// Handler returns the API handler (for tests and alternative listeners).
+func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) Start(ctx context.Context) error {
 	for _, m := range s.modules {
@@ -77,7 +107,7 @@ func (s *Server) Start(ctx context.Context) error {
 func (s *Server) Stop(ctx context.Context) {
 	for i := len(s.modules) - 1; i >= 0; i-- {
 		if err := s.modules[i].Stop(ctx); err != nil {
-			s.deps.Log.Warn("module stop", "module", s.modules[i].Name(), "err", err)
+			Logger(s.deps).Warn("module stop", "module", s.modules[i].Name(), "err", err)
 		}
 	}
 }
@@ -111,7 +141,7 @@ func (s *Server) ServeUnix(ctx context.Context, path string) error {
 					ci.FromProxy = s.ProxyUID >= 0 && uid == s.ProxyUID
 				}
 			}
-			return context.WithValue(c, connInfoKey{}, ci)
+			return WithConnInfo(c, ci)
 		},
 	}
 	go func() {
@@ -128,7 +158,12 @@ func (s *Server) ServeUnix(ctx context.Context, path string) error {
 }
 
 func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, rt Route) {
-	ci, _ := r.Context().Value(connInfoKey{}).(auth.ConnInfo)
+	ci, ok := r.Context().Value(connInfoKey{}).(auth.ConnInfo)
+	if !ok {
+		// No transport identity (listener without ConnContext): never
+		// default to the zero value, which would be uid 0.
+		ci = auth.ConnInfo{PeerUID: -1}
+	}
 	if s.authn == nil {
 		writeError(w, api.Unauthorized("no authenticator configured"))
 		return
@@ -156,7 +191,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, rt Route) {
 	out, err := rt.Handler(req)
 	if rt.Raw {
 		if err != nil {
-			s.deps.Log.Warn("raw handler", "pattern", rt.Pattern, "err", err)
+			Logger(s.deps).Warn("raw handler", "pattern", rt.Pattern, "err", err)
 		}
 		return
 	}
@@ -227,7 +262,7 @@ func writeError(w http.ResponseWriter, err error) {
 
 // Logger returns a default logger when Deps.Log is nil.
 func Logger(d *Deps) *slog.Logger {
-	if d.Log != nil {
+	if d != nil && d.Log != nil {
 		return d.Log
 	}
 	return slog.Default()

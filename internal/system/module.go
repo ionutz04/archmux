@@ -39,4 +39,5 @@ func (m *Module) Routes(r server.Router) {
 			return VersionInfo{Version: version.Version, Commit: version.Commit, API: version.APIVersion, Node: req.Node}, nil
 		},
 	})
+	m.taskRoutes(r)
 }

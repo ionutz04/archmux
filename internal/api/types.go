@@ -776,6 +776,12 @@ type TaskLogLine struct {
 	T string `json:"t"`
 }
 
+// TaskLog is the body of GET /nodes/{node}/tasks/{upid}/log.
+type TaskLog struct {
+	Total int           `json:"total"` // number of lines in the whole log
+	Lines []TaskLogLine `json:"lines"`
+}
+
 // ---------------------------------------------------------------- Events
 
 // Event is pushed over GET /events (SSE). Type examples: "guest.status",

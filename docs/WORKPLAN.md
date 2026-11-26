@@ -366,6 +366,10 @@ Milestone → WP map: **M1** core, auth, cluster, pkg, ansible (role). **M2** vm
 | Date | WP | Change | Agreed by |
 |---|---|---|---|
 | 2026-11-26 | architect | Initial contracts (internal/api, config, store, server, auth, consumer interfaces, openapi.yaml) | n/a |
+| 2026-11-26 | WP-core | Additive: `api.TaskLog{total, lines}` is the body of `GET /nodes/{node}/tasks/{upid}/log` (OpenAPI schema `TaskLog`, same shape as the former inline schema). | n/a (additive) |
+| 2026-11-26 | WP-core | `config.Config.Resources` has yaml tag `-`: `config.Load` decodes the `resources:` key separately through encoding/json into `api.ApplyRequest` (API snake_case names, unknown fields rejected, `owner` defaults to `config`, `dry_run` refused). File format unchanged. New helpers `config.Parse`, `Config.StateFile`, `config.FormatError`. | n/a (no format change) |
+| 2026-11-26 | WP-core | `tasks.Manager` implemented by `tasks.LocalManager` (`tasks.Open(tasks.Options{...})`, `Close`). Spec semantics documented: `User` defaults to `root@pam`; `ID` defaults to `VMID`; Type/ID/User must not contain `:` or `/`; `Lock` is the `lock` field of the guest config doc (`KeyVM`, else `KeyCT`), CAS-set at Start (fail fast `locked`), cleared at end only if unchanged, skipped for `LockCreate` when the config doesn't exist yet; workers that rewrite the config must keep `lock`. `Stop` on a finished task is a no-op. `Log` limit <= 0 = all. Events `task.start`/`task.end` carry the `api.Task` JSON. | n/a (implementation of the existing interface) |
+| 2026-11-26 | WP-core | `server`: `Init` returns an error (instead of panicking) on invalid/conflicting route patterns; `Server.Handler()` and `server.WithConnInfo(ctx, auth.ConnInfo)` added for tests and other listeners; a request without transport ConnInfo is treated as `PeerUID: -1` (previously the zero value meant uid 0). | n/a (additive / security fix) |
 
 ## 6. Open questions for the user
 

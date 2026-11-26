@@ -742,7 +742,7 @@ paths:
       responses:
         "200":
           description: OK
-          content: { application/json: { schema: { type: object, properties: { total: { type: integer }, lines: { type: array, items: { $ref: "#/components/schemas/TaskLogLine" } } } } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/TaskLog" } } }
 
   # ------------------------------------------------------------------ qemu
   /nodes/{node}/qemu:
@@ -1822,6 +1822,11 @@ components:
     TaskLogLine:
       type: object
       properties: { n: { type: integer }, t: { type: string } }
+    TaskLog:
+      type: object
+      properties:
+        total: { type: integer, description: number of lines in the whole log }
+        lines: { type: array, items: { $ref: "#/components/schemas/TaskLogLine" } }
     Event:
       type: object
       properties:
