@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -216,14 +217,35 @@ type testCluster struct {
 	realAccess bool
 }
 
+// freePort returns a port that is free on 127.0.0.1-127.0.0.8 (every test
+// node listens on 127.0.0.<i> with the same cluster port). It is picked
+// below the kernel's ephemeral range: a port from ":0" is ephemeral and
+// can meanwhile be the source port of an outgoing connection from
+// 127.0.0.2, which made a later listen there fail with EADDRINUSE
+// (flaky TestJoinDeclined).
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for attempt := 0; attempt < 200; attempt++ {
+		port := 20000 + rand.IntN(12000) // 20000-31999, below 32768
+		ok := true
+		var lns []net.Listener
+		for i := 1; i <= 8 && ok; i++ {
+			ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.%d:%d", i, port))
+			if err != nil {
+				ok = false
+				break
+			}
+			lns = append(lns, ln)
+		}
+		for _, ln := range lns {
+			ln.Close()
+		}
+		if ok {
+			return port
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free cluster port on 127.0.0.1-8")
+	return 0
 }
 
 func testLogger(t *testing.T) *slog.Logger {
