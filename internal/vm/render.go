@@ -472,14 +472,20 @@ func Merge(base *Node, cfg *api.VMConfig, env *renderEnv) (*Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", slot, err)
 		}
+		target := NICTarget(cfg, slot)
 		existing := findNIC(devs, mac)
 		if existing == nil {
-			devs.InsertAfterLast(buildNIC(nc, att), "interface", "filesystem", "controller", "disk", "emulator")
+			devs.InsertAfterLast(buildNIC(nc, att, target), "interface", "filesystem", "controller", "disk", "emulator")
 			continue
 		}
 		hn, ok := haveByMAC[mac]
 		if !ok || !nicEqual(hn, nc, att) {
 			updateNIC(existing, nc, att)
+		}
+		if target != "" && existing.Child("target").Attr("dev") != target {
+			setNICTarget(existing, target)
+		} else if target == "" && !ok {
+			existing.Remove("target")
 		}
 	}
 	for _, n := range devs.Children("interface") {
@@ -899,13 +905,43 @@ func nicEqual(a, b api.NICConfig, att network.Attachment) bool {
 	return reflect.DeepEqual(norm(a), norm(b))
 }
 
-func buildNIC(nc api.NICConfig, att network.Attachment) *Node {
+func buildNIC(nc api.NICConfig, att network.Attachment, target string) *Node {
 	n := El("interface", "type", "network")
 	n.Add(El("mac", "address", strings.ToLower(nc.MAC)))
 	n.Add(El("source", "network", att.LibvirtNetwork))
 	n.Add(El("model", "type", "virtio"))
 	updateNIC(n, nc, att)
+	setNICTarget(n, target)
 	return n
+}
+
+// NICTarget is the host interface name of NIC slot netN of an
+// archmox-created VM: "tap<vmid>i<N>" (the firewall keys guest rules by
+// it, WORKPLAN §5). Adopted VMs return "": they keep libvirt's
+// auto-generated vnetX names and get no guest-level firewall.
+func NICTarget(cfg *api.VMConfig, slot string) string {
+	if cfg == nil || cfg.Libvirt.Adopted || cfg.VMID == 0 {
+		return ""
+	}
+	i, err := NetSlotIndex(slot)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("tap%di%d", cfg.VMID, i)
+}
+
+// setNICTarget sets <target dev=.../> ("" removes it so libvirt picks a
+// vnetX name).
+func setNICTarget(n *Node, dev string) {
+	if dev == "" {
+		n.Remove("target")
+		return
+	}
+	t := n.Child("target")
+	if t == nil {
+		t = n.InsertAfterLast(El("target"), "source", "mac")
+	}
+	t.Attrs = []Attr{{"dev", dev}}
 }
 
 func updateNIC(n *Node, nc api.NICConfig, att network.Attachment) {
@@ -921,7 +957,6 @@ func updateNIC(n *Node, nc api.NICConfig, att network.Attachment) {
 		n.SetAttr("type", "network")
 		src.Attrs = []Attr{{"network", att.LibvirtNetwork}}
 	}
-	n.Remove("target")
 	model := nc.Model
 	if model == "" {
 		model = "virtio"

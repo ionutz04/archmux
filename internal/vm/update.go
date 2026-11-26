@@ -599,7 +599,7 @@ func (m *Module) hotplug(ctx context.Context, cur, desired *api.VMConfig, key st
 			if err != nil {
 				return err
 			}
-			return lvErr(l.DomainAttachDeviceFlags(d, buildNIC(nw, att).String(), flags))
+			return lvErr(l.DomainAttachDeviceFlags(d, buildNIC(nw, att, NICTarget(desired, slot)).String(), flags))
 		default:
 			live, err := m.lv.xmlLive(ctx, cur.Libvirt.DomainName)
 			if err != nil {

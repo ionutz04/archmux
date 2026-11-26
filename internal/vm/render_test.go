@@ -203,8 +203,29 @@ func TestMergeMinimalDiffs(t *testing.T) {
 	if got := changed(t, func(c *api.VMConfig) { c.Description = "hello" }); !sameStrings(got, []string{"description"}) {
 		t.Errorf("description changed %v", got)
 	}
-	if got := changed(t, func(c *api.VMConfig) { c.VMID = 100; c.Node = "omarchyhq" }); !sameStrings(got, []string{"metadata"}) {
+	if got := changed(t, func(c *api.VMConfig) { c.VMID = 100; c.Node = "omarchyhq"; c.Libvirt.Adopted = true }); !sameStrings(got, []string{"metadata"}) {
 		t.Errorf("metadata changed %v", got)
+	}
+	// An archmox-created VM names its NICs tap<vmid>i<N> (firewall); an
+	// adopted one keeps libvirt's vnetX (no target element).
+	cfg, _, _ := parseDomain(base)
+	cfg.VMID = 9001
+	cfg.Nets["net1"] = api.NICConfig{Model: "virtio", MAC: "52:54:00:aa:bb:cc", Network: "default"}
+	out, err := Merge(base, cfg, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for mac, want := range map[string]string{"52:54:00:27:d7:c8": "tap9001i0", "52:54:00:aa:bb:cc": "tap9001i1"} {
+		if got := findNIC(out.Child("devices"), mac).Child("target").Attr("dev"); got != want {
+			t.Errorf("%s target %q, want %q", mac, got, want)
+		}
+	}
+	cfg.Libvirt.Adopted = true
+	if out, err = Merge(base, cfg, testEnv()); err != nil {
+		t.Fatal(err)
+	}
+	if tg := findNIC(out.Child("devices"), "52:54:00:aa:bb:cc").Child("target"); tg != nil {
+		t.Errorf("adopted VM got a NIC target: %s", tg.String())
 	}
 	// a no-op save must not change anything
 	if got := changed(t, func(c *api.VMConfig) { *c = *orig }); len(got) != 0 {
@@ -212,11 +233,11 @@ func TestMergeMinimalDiffs(t *testing.T) {
 	}
 
 	// the disk element keeps its address after a cache change
-	cfg, _, _ := parseDomain(base)
+	cfg, _, _ = parseDomain(base)
 	d := cfg.Disks["virtio0"]
 	d.Cache = "writeback"
 	cfg.Disks["virtio0"] = d
-	out, _ := Merge(base, cfg, testEnv())
+	out, _ = Merge(base, cfg, testEnv())
 	disk := findDisk(out.Child("devices"), "vda")
 	if disk.Child("address") == nil || disk.Child("driver").Attr("cache") != "writeback" || disk.Child("driver").Attr("discard") != "unmap" {
 		t.Errorf("disk update lost attributes:\n%s", disk)

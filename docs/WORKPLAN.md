@@ -402,6 +402,7 @@ Milestone → WP map: **M1** core, auth, cluster, pkg, ansible (role). **M2** vm
 | 2026-11-26 | integration | **Firewall `moveto`: one definition**, the write-only body field `api.FirewallRule.moveto` (WP-ui). WP-net's `?moveto=` query parameter is removed from the server, the CLI (`archmox firewall rule set <pos> moveto=N` now sends it in the body) and the OpenAPI spec (`components/parameters/moveto` deleted). The field is never stored. | integrator (WP-net, WP-ui) |
 | 2026-11-26 | integration | `ClusterStatus.policy` is filled by WP-cluster's `/cluster/status` from the node's loaded config (`auto_accept`, `join.accept_invitations`, `discovery.{enabled,tags,interval}`, `max_voters`). | integrator |
 | 2026-11-26 | integration | `make web-check` (generated `schema.d.ts` up to date, typecheck, lint, vitest; ~25 s); `make check` runs it when `web/node_modules` exists. `web/src/openapi-usage.test.ts`: `NOT_IN_UI` (root-only CLI ops, peer-port forwarded API) and `UI_TODO` (pools, firewall groups/ipsets/ruleset added by backend WPs; the test fails once the UI uses one so the list shrinks). | integrator |
+| 2026-11-26 | integration | WP-net's NIC naming proposal confirmed: WP-vm renders `<target dev='tap<vmid>i<N>'/>` for archmox-created VMs (`vm.NICTarget`; also on hot-plug and on the next config render of existing VMs); adopted VMs (`libvirt.adopted`) keep `vnetX` and no `<target>`. WP-ct already used `veth<vmid>i<N>`. Documented in ARCHITECTURE §12. | integrator (WP-vm, WP-ct, WP-net) |
 
 ## 6. Open questions for the user
 
