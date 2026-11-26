@@ -51,11 +51,21 @@ func (p Principal) IsRoot() bool { return p.UserID == "root@pam" && p.TokenID ==
 // Headers between archmox-proxy and archmoxd. The proxy deletes any
 // client-supplied X-Archmox-* header before setting these.
 const (
-	HdrTSLogin   = "X-Archmox-Tailscale-Login"
-	HdrTSName    = "X-Archmox-Tailscale-Name"
-	HdrTSCaps    = "X-Archmox-Tailscale-Caps"
-	HdrClientIP  = "X-Archmox-Client-IP"
-	HdrForwarded = "X-Archmox-Forwarded-Principal" // cluster forwarding (signed, see cluster)
+	HdrTSLogin  = "X-Archmox-Tailscale-Login"
+	HdrTSName   = "X-Archmox-Tailscale-Name"
+	HdrTSCaps   = "X-Archmox-Tailscale-Caps"
+	HdrClientIP = "X-Archmox-Client-IP"
+	// HdrOrigin is the origin the proxy was reached at ("https://<host>"
+	// on the serve socket, "http://<host>" on listen.http). The daemon
+	// compares a browser's Origin header with it (CSRF, ARCHITECTURE 8.3).
+	HdrOrigin = "X-Archmox-Origin"
+	// HdrForwarded carries the original principal of a request forwarded by
+	// another member: base64url (no padding) of the JSON encoding of
+	// Principal. Honoured only when ConnInfo.ClusterPeer is set (mTLS).
+	HdrForwarded = "X-Archmox-Forwarded-Principal"
+	// HdrRequestedWith must be "archmox" on unsafe requests authenticated
+	// by Tailscale identity (CSRF, ARCHITECTURE 8.3).
+	HdrRequestedWith = "X-Requested-With"
 
 	CookieTicket  = "ArchmoxAuthCookie"
 	HdrCSRF       = "CSRFPreventionToken"

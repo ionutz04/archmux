@@ -48,6 +48,11 @@ const (
 	ClusterAudit  Priv = "Cluster.Audit"
 	ClusterModify Priv = "Cluster.Modify" // accept/reject/remove nodes
 
+	// Pools (/pool/{pool}); an ACL on a pool also covers its member guests
+	// (/vms/{vmid}) and storages (/storage/{id}).
+	PoolAllocate Priv = "Pool.Allocate"
+	PoolAudit    Priv = "Pool.Audit"
+
 	// Access (/access, /access/groups/{g}, /access/realm/{r})
 	UserModify        Priv = "User.Modify"
 	GroupAllocate     Priv = "Group.Allocate"
@@ -64,6 +69,7 @@ var AllPrivs = []Priv{
 	NetworkUse, NetworkAudit, NetworkModify,
 	SysAudit, SysModify, SysConsole, SysPowerMgmt, SysSyslog,
 	ClusterAudit, ClusterModify,
+	PoolAllocate, PoolAudit,
 	UserModify, GroupAllocate, PermissionsModify, RealmAllocate,
 }
 
@@ -71,7 +77,7 @@ var AllPrivs = []Priv{
 var BuiltinRoles = map[string][]Priv{
 	"Administrator": AllPrivs,
 	"NoAccess":      {},
-	"Auditor":       {VMAudit, DatastoreAudit, NetworkAudit, SysAudit, ClusterAudit},
+	"Auditor":       {VMAudit, DatastoreAudit, NetworkAudit, SysAudit, ClusterAudit, PoolAudit},
 	"VMAdmin": {VMAllocate, VMAudit, VMBackup, VMClone, VMConfigCDROM, VMConfigCPU, VMConfigCloudinit,
 		VMConfigDisk, VMConfigHWType, VMConfigMemory, VMConfigNetwork, VMConfigOptions, VMConsole,
 		VMMigrate, VMMonitor, VMPowerMgmt, VMSnapshot, VMSnapshotRollback, VMGuestAgent},
@@ -84,4 +90,16 @@ var BuiltinRoles = map[string][]Priv{
 	"NodeAdmin":      {SysAudit, SysModify, SysConsole, SysPowerMgmt, SysSyslog},
 	"ClusterAdmin":   {ClusterAudit, ClusterModify, SysAudit},
 	"UserAdmin":      {UserModify, GroupAllocate, PermissionsModify, RealmAllocate},
+	"PoolAdmin":      {PoolAllocate, PoolAudit},
+	"PoolUser":       {PoolAudit},
+}
+
+// KnownPriv reports whether p is a defined privilege.
+func KnownPriv(p Priv) bool {
+	for _, x := range AllPrivs {
+		if x == p {
+			return true
+		}
+	}
+	return false
 }

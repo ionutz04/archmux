@@ -115,6 +115,7 @@ func KeyUser(userid string) string             { return "/access/users/" + useri
 func KeyGroup(id string) string                { return "/access/groups/" + id }
 func KeyRole(id string) string                 { return "/access/roles/" + id }
 func KeyToken(userid, tokenid string) string   { return "/access/tokens/" + userid + "/" + tokenid }
+func KeyPool(id string) string                 { return "/access/pools/" + id }
 func KeyBackupJob(id string) string            { return "/backup/jobs/" + id }
 
 // ValidKey rejects keys that would break prefix semantics.

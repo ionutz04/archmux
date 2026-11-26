@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/auth"
+	"archmox.dev/archmox/internal/config"
 )
 
 // Prefix is the API base path.
@@ -27,6 +29,12 @@ type connInfoKey struct{}
 // this for every connection; tests and other listeners use it explicitly.
 func WithConnInfo(ctx context.Context, ci auth.ConnInfo) context.Context {
 	return context.WithValue(ctx, connInfoKey{}, ci)
+}
+
+// ConnInfoFrom returns the transport identity attached by WithConnInfo.
+func ConnInfoFrom(ctx context.Context) (auth.ConnInfo, bool) {
+	ci, ok := ctx.Value(connInfoKey{}).(auth.ConnInfo)
+	return ci, ok
 }
 
 // Server is the privileged API server. Skeleton implementation: routing,
@@ -168,10 +176,21 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, rt Route) {
 		writeError(w, api.Unauthorized("no authenticator configured"))
 		return
 	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		aw := &auditWriter{ResponseWriter: w}
+		w = aw
+		defer func() { s.audit(r, rt, aw) }()
+	}
 	p, err := s.authn.Authenticate(r.Context(), r, ci)
 	if err != nil {
-		writeError(w, err)
-		return
+		if !rt.Public {
+			writeError(w, err)
+			return
+		}
+		p = auth.Principal{}
+	}
+	if aw, ok := w.(*auditWriter); ok {
+		aw.principal = p.ID()
 	}
 	if rt.NodeLocal {
 		if node := r.PathValue("node"); node != "" && node != s.deps.Node {
@@ -203,9 +222,14 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, rt Route) {
 	case nil:
 		w.WriteHeader(http.StatusNoContent)
 	case api.TaskRef:
+		setAuditUPID(w, v.UPID)
 		writeJSON(w, http.StatusAccepted, v)
 	case *api.TaskRef:
+		setAuditUPID(w, v.UPID)
 		writeJSON(w, http.StatusAccepted, v)
+	case api.ApplyResult:
+		setAuditUPID(w, v.UPID)
+		writeJSON(w, http.StatusOK, v)
 	default:
 		writeJSON(w, http.StatusOK, v)
 	}
@@ -225,6 +249,75 @@ func (s *Server) checkPerm(r *http.Request, perm Perm, p auth.Principal) error {
 		return api.Forbidden("no RBAC checker configured")
 	}
 	return s.deps.RBAC.Check(r.Context(), p, ExpandPath(perm.Path, r), perm.Privs, perm.Any)
+}
+
+// Reload hands a newly loaded config to every module implementing Reloader.
+func (s *Server) Reload(ctx context.Context, cfg *config.Config) error {
+	var errs []error
+	for _, m := range s.modules {
+		if rl, ok := m.(Reloader); ok {
+			if err := rl.Reload(ctx, cfg); err != nil {
+				errs = append(errs, fmt.Errorf("module %s reload: %w", m.Name(), err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// auditWriter records the status of a state-changing request for the
+// audit line (ARCHITECTURE §18: principal, method, path, status, upid).
+type auditWriter struct {
+	http.ResponseWriter
+	status    int
+	principal string
+	upid      api.UPID
+}
+
+func (a *auditWriter) WriteHeader(code int) {
+	if a.status == 0 {
+		a.status = code
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a *auditWriter) Write(b []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	return a.ResponseWriter.Write(b)
+}
+
+func (a *auditWriter) Flush() {
+	if f, ok := a.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (a *auditWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if a.status == 0 {
+		a.status = http.StatusSwitchingProtocols
+	}
+	return http.NewResponseController(a.ResponseWriter).Hijack()
+}
+
+func (a *auditWriter) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+func setAuditUPID(w http.ResponseWriter, upid api.UPID) {
+	if aw, ok := w.(*auditWriter); ok {
+		aw.upid = upid
+	}
+}
+
+func (s *Server) audit(r *http.Request, rt Route, aw *auditWriter) {
+	principal := aw.principal
+	if principal == "" {
+		principal = "-"
+	}
+	attrs := []any{"principal", principal, "method", r.Method, "path", r.URL.Path, "status", aw.status}
+	if aw.upid != "" {
+		attrs = append(attrs, "upid", string(aw.upid))
+	}
+	Logger(s.deps).Info("audit", attrs...)
 }
 
 // ExpandPath fills {name} placeholders of an ACL path from request path values.
@@ -267,3 +360,10 @@ func Logger(d *Deps) *slog.Logger {
 	}
 	return slog.Default()
 }
+
+// WriteError renders err as problem+json. Raw handlers use it for errors
+// before they start their own response.
+func WriteError(w http.ResponseWriter, err error) { writeError(w, err) }
+
+// WriteJSON writes v with the given status (for Raw handlers).
+func WriteJSON(w http.ResponseWriter, status int, v any) { writeJSON(w, status, v) }
