@@ -2,7 +2,9 @@
 Documentation=file:///usr/share/doc/archmox/INSTALL.md
 Description=Publish the archmox UI on the tailnet (tailscale serve, archmox port only)
 After=tailscaled.service archmox-proxy.service
-Requires=archmox-proxy.service
+# Wants=, not Requires=: a proxy restart (pacman hook on upgrade) must not
+# restart this unit, which would take the serve port down and up again.
+Wants=archmox-proxy.service
 Wants=tailscaled.service
 
 [Service]

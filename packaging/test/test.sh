@@ -112,5 +112,8 @@ check "qemu-check clean message"         grep -q 'no running VM' <<<"$out"
 check "tmpfiles: config readable by group archmox" \
   grep -Eq '^z[[:space:]]+/etc/archmox/archmox.yaml[[:space:]]+0640[[:space:]]+root[[:space:]]+archmox' "$here/../archmox.tmpfiles"
 
+check "serve unit: no Requires= on the proxy (upgrade must not cycle the port)" \
+  bash -c "! grep -q '^Requires=archmox-proxy' '$here/../systemd/archmox-serve.service'"
+
 echo
 (( fails == 0 )) && echo "all packaging tests passed" || { echo "$fails failed"; exit 1; }
