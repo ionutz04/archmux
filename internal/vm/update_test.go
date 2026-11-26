@@ -13,7 +13,7 @@ func baseCfg() *api.VMConfig {
 	return &api.VMConfig{
 		VMID: 9001, Name: "amx-test-9001", Node: "n1", OSType: "l26", Machine: "pc-q35-11.1", BIOS: "seabios",
 		CPU: api.CPUConfig{Sockets: 1, Cores: 2, Type: "host"}, Memory: api.MemoryConfig{SizeMiB: 1024},
-		Disks:   map[string]api.DiskConfig{"virtio0": {Volume: "local:9001/vm-9001-disk-0.qcow2", Format: "qcow2", SizeB: 1 << 30}, "ide2": {Volume: "local:9001/vm-9001-cloudinit.iso", Media: "cdrom"}},
+		Disks:   map[string]api.DiskConfig{"virtio0": {Volume: "local:9001/vm-9001-disk-0.qcow2", Format: "qcow2", SizeB: 1 << 30}, "sata0": {Volume: "local:9001/vm-9001-cloudinit.iso", Media: "cdrom"}},
 		Nets:    map[string]api.NICConfig{"net0": {Model: "virtio", MAC: "52:54:00:00:00:01", Network: "amxtest0"}},
 		Display: api.DisplayConfig{Type: "std", VNCListen: "socket"}, Agent: api.AgentConfig{Enabled: true},
 		Libvirt: api.LibvirtBinding{DomainName: "vm-9001", UUID: "u"},
@@ -28,15 +28,15 @@ func TestApplyPatchAndDiff(t *testing.T) {
 		"nets":   json.RawMessage(`{"net0": {"model": "virtio", "mac": "52:54:00:00:00:01", "network": "amxtest0", "link_down": true}}`),
 		"name":   json.RawMessage(`"renamed"`),
 	}
-	desired, err := applyPatch(cur, patch, []string{"disks.ide2", "agent"})
+	desired, err := applyPatch(cur, patch, []string{"disks.sata0", "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if desired.Memory.SizeMiB != 2048 || desired.Memory.Balloon != cur.Memory.Balloon || desired.CPU != cur.CPU {
 		t.Errorf("partial merge wrong: %+v", desired.Memory)
 	}
-	if _, ok := desired.Disks["ide2"]; ok {
-		t.Error("ide2 not deleted")
+	if _, ok := desired.Disks["sata0"]; ok {
+		t.Error("sata0 not deleted")
 	}
 	if desired.Disks["virtio0"] != cur.Disks["virtio0"] || desired.Disks["virtio1"].Volume != "local:8" {
 		t.Errorf("disks: %+v", desired.Disks)
@@ -45,12 +45,12 @@ func TestApplyPatchAndDiff(t *testing.T) {
 		t.Error("agent not deleted (zeroed)")
 	}
 	keys := diffKeys(toMap(cur), toMap(desired))
-	want := []string{"agent.enabled", "disks.ide2", "disks.virtio1", "memory.size", "name", "nets.net0"}
+	want := []string{"agent.enabled", "disks.sata0", "disks.virtio1", "memory.size", "name", "nets.net0"}
 	if strings.Join(keys, ",") != strings.Join(want, ",") {
 		t.Errorf("diff keys %v, want %v", keys, want)
 	}
 	// classification for a running guest
-	cases := map[string]liveKind{"agent.enabled": liveNo, "disks.ide2": liveNo, "disks.virtio1": liveDevice, "memory.size": liveNo, "name": liveMetadata, "nets.net0": liveDevice, "memory.balloon": liveBalloon}
+	cases := map[string]liveKind{"agent.enabled": liveNo, "disks.sata0": liveNo, "disks.virtio1": liveDevice, "memory.size": liveNo, "name": liveMetadata, "nets.net0": liveDevice, "memory.balloon": liveBalloon}
 	for k, want := range cases {
 		if got := classifyKey(k, cur, desired); got != want {
 			t.Errorf("%s: kind %d want %d", k, got, want)
@@ -73,7 +73,7 @@ func TestLiveViewAndPending(t *testing.T) {
 	p := &pendingDoc{Live: map[string]json.RawMessage{
 		"memory.size": json.RawMessage(`1024`),
 		"disks.scsi0": json.RawMessage(`null`),
-		"disks.ide2":  json.RawMessage(`{"volume":"local:9001/vm-9001-cloudinit.iso","media":"cdrom"}`),
+		"disks.sata0": json.RawMessage(`{"volume":"local:9001/vm-9001-cloudinit.iso","media":"cdrom"}`),
 	}}
 	delete(desired.Disks, "ide2")
 	live, err := liveView(desired, p)
@@ -86,8 +86,8 @@ func TestLiveViewAndPending(t *testing.T) {
 	if _, ok := live.Disks["scsi0"]; ok {
 		t.Error("scsi0 should not be in the live view")
 	}
-	if live.Disks["ide2"].Media != "cdrom" {
-		t.Error("ide2 should be back in the live view")
+	if live.Disks["sata0"].Media != "cdrom" {
+		t.Error("sata0 should be back in the live view")
 	}
 	if desired.Memory.SizeMiB != 4096 {
 		t.Error("liveView modified the desired config")
@@ -158,7 +158,7 @@ func TestConsoleTickets(t *testing.T) {
 	if err := ts.redeem(tk, "vnc", 9001, "other@pam"); err == nil {
 		t.Error("ticket accepted for another user")
 	}
-	if err := ts.redeem(tk, "term:serial0", 9001, "root@pam"); err == nil {
+	if err := ts.redeem(tk, "term-serial0", 9001, "root@pam"); err == nil {
 		t.Error("ticket accepted for another console kind")
 	}
 	if err := ts.redeem(tk+"x", "vnc", 9001, "root@pam"); err == nil {

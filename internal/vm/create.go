@@ -16,6 +16,7 @@ import (
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/store"
 	"archmox.dev/archmox/internal/tasks"
 )
 
@@ -144,7 +145,7 @@ func (m *Module) create(ctx context.Context, cfg *api.VMConfig, importFrom strin
 		return err
 	}
 	cfg.Lock = ""
-	if _, err := m.saveConfig(ctx, cfg, 0); err != nil {
+	if _, err := m.saveConfig(ctx, cfg, store.AnyRevision); err != nil {
 		return err
 	}
 	log.Printf("VM %d (%s) defined as libvirt domain %s", cfg.VMID, cfg.Name, cfg.Libvirt.DomainName)

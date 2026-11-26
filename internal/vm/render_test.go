@@ -266,7 +266,7 @@ func TestRenderFresh(t *testing.T) {
 		Memory: api.MemoryConfig{SizeMiB: 1024},
 		Disks: map[string]api.DiskConfig{
 			"virtio0": {Volume: "teststore:9001/vm-9001-disk-0.qcow2", Format: "qcow2", Discard: true, Cache: "none"},
-			"ide2":    {Volume: "teststore:9001/vm-9001-cloudinit.iso", Media: "cdrom"},
+			"sata0":   {Volume: "teststore:9001/vm-9001-cloudinit.iso", Media: "cdrom"},
 			"scsi1":   {Volume: "none", Media: "cdrom"},
 		},
 		Nets:    map[string]api.NICConfig{"net0": {Model: "virtio", MAC: "52:54:00:11:22:33", Network: "amxtest0", VLAN: 10, RateMBps: 10}},
@@ -294,7 +294,7 @@ func TestRenderFresh(t *testing.T) {
 	want := *cfg
 	want.Disks = map[string]api.DiskConfig{
 		"virtio0": {Volume: "path:/var/lib/archmox-test/9001/vm-9001-disk-0.qcow2", Format: "qcow2", Discard: true, Cache: "none", BootIdx: 1},
-		"ide2":    {Volume: "path:/var/lib/archmox-test/9001/vm-9001-cloudinit.iso", Media: "cdrom", Format: "raw"},
+		"sata0":   {Volume: "path:/var/lib/archmox-test/9001/vm-9001-cloudinit.iso", Media: "cdrom", Format: "raw"},
 		"scsi1":   {Volume: "none", Media: "cdrom", Format: "raw"},
 	}
 	for slot, d := range want.Disks {

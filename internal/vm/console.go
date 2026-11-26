@@ -238,7 +238,7 @@ func (m *Module) hTermProxy(r *server.Request) (any, error) {
 	if !isActive(st) {
 		return nil, api.Conflict("VM %d is not running", cfg.VMID)
 	}
-	return consoleTicket{Ticket: m.tickets.issue("term:"+req.Serial, cfg.VMID, r.Principal.ID()), User: r.Principal.ID(),
+	return consoleTicket{Ticket: m.tickets.issue("term-"+req.Serial, cfg.VMID, r.Principal.ID()), User: r.Principal.ID(),
 		WSPath: server.Prefix + "/nodes/" + m.deps.Node + "/qemu/" + cfg.VMID.String() + "/termproxy/ws"}, nil
 }
 
@@ -250,11 +250,11 @@ func (m *Module) hTermWebSocket(r *server.Request) (any, error) {
 	ticket := r.HTTP.URL.Query().Get("vncticket")
 	serial := "serial0"
 	for _, s := range []string{"serial0", "serial1", "serial2", "serial3"} {
-		if strings.Contains(ticket, ":term:"+s+":") {
+		if strings.Contains(ticket, ":term-"+s+":") {
 			serial = s
 		}
 	}
-	if err := m.tickets.redeem(ticket, "term:"+serial, cfg.VMID, r.Principal.ID()); err != nil {
+	if err := m.tickets.redeem(ticket, "term-"+serial, cfg.VMID, r.Principal.ID()); err != nil {
 		return nil, m.wsReject(r, err)
 	}
 	l, dom, err := m.lv.domain(r.Context(), cfg.Libvirt.DomainName)

@@ -92,6 +92,10 @@ func (e *renderEnv) resolveNIC(id string) (network.Attachment, error) {
 
 // ---------------------------------------------------------------- skeleton
 
+// sparePCIePorts is the number of pcie-root-port controllers a new q35
+// guest gets (hot-plug headroom; virt-manager uses 14, Proxmox 6+).
+const sparePCIePorts = 12
+
 // skeleton is the base for freshly created domains: fixed defaults that
 // the model does not cover (clock, lifecycle actions, basic controllers).
 func skeleton(cfg *api.VMConfig) *Node {
@@ -114,6 +118,14 @@ func skeleton(cfg *api.VMConfig) *Node {
 	devs := El("devices")
 	devs.Add(El("emulator").T("/usr/bin/qemu-system-x86_64"))
 	devs.Add(El("controller", "type", "usb", "index", "0", "model", "qemu-xhci", "ports", "15"))
+	if !machineIsI440(cfg.Machine) {
+		// q35: libvirt only adds the PCIe root ports the initial devices
+		// need; spare ones are required for hot-plugging disks and NICs.
+		devs.Add(El("controller", "type", "pci", "index", "0", "model", "pcie-root"))
+		for i := 1; i <= sparePCIePorts; i++ {
+			devs.Add(El("controller", "type", "pci", "index", strconv.Itoa(i), "model", "pcie-root-port"))
+		}
+	}
 	devs.Add(El("input", "type", "tablet", "bus", "usb"))
 	devs.Add(El("memballoon", "model", "virtio"))
 	devs.Add(El("rng", "model", "virtio").Add(El("backend", "model", "random").T("/dev/urandom")))

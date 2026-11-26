@@ -403,6 +403,9 @@ func validateConfig(cfg *api.VMConfig) error {
 		if d.Media == "cdrom" && bus == "virtio" {
 			f["disks."+slot] = "cdrom is not supported on the virtio bus"
 		}
+		if bus == "ide" && !machineIsI440(cfg.Machine) {
+			f["disks."+slot] = "q35 machines have no IDE controller; use a sata or scsi slot"
+		}
 		switch d.Cache {
 		case "", "none", "writeback", "writethrough", "directsync", "unsafe":
 		default:

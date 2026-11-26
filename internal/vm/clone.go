@@ -12,6 +12,7 @@ import (
 	"archmox.dev/archmox/internal/api"
 	"archmox.dev/archmox/internal/auth"
 	"archmox.dev/archmox/internal/server"
+	"archmox.dev/archmox/internal/store"
 	"archmox.dev/archmox/internal/tasks"
 )
 
@@ -145,7 +146,7 @@ func (m *Module) clone(ctx context.Context, src, dst *api.VMConfig, full bool, t
 		return err
 	}
 	dst.Lock = ""
-	if _, err := m.saveConfig(ctx, dst, 0); err != nil {
+	if _, err := m.saveConfig(ctx, dst, store.AnyRevision); err != nil {
 		return err
 	}
 	log.Printf("VM %d cloned to %d (%s)", src.VMID, dst.VMID, dst.Name)
@@ -419,7 +420,7 @@ func (m *Module) moveDisk(ctx context.Context, vmid api.VMID, req moveReq, log t
 	} else if !strings.HasPrefix(old, api.PathStorage+":") {
 		slot := nextFreeSlot(cfg.Disks, "unused")
 		cfg.Disks[slot] = api.DiskConfig{Volume: old}
-		_, _ = m.saveConfig(ctx, cfg, 0)
+		_, _ = m.saveConfig(ctx, cfg, store.AnyRevision)
 		log.Printf("%s kept as %s", old, slot)
 	}
 	m.publish(EventGuestConfig, cfg.VMID, cfg)

@@ -80,8 +80,9 @@ func (m *Module) hStatus(r *server.Request) (any, error) {
 func (m *Module) status(ctx context.Context, cfg *api.VMConfig) (api.VMStatus, error) {
 	st := api.VMStatus{VMID: cfg.VMID, Name: cfg.Name, Status: api.StatusStopped, CPUs: cfg.CPU.Sockets * cfg.CPU.Cores,
 		MaxMem: int64(cfg.Memory.SizeMiB) << 20, Lock: cfg.Lock, MaxDisk: maxDisk(cfg)}
+	hasPending := false
 	if p, err := m.loadPending(ctx, cfg.VMID); err == nil && len(p.Live) > 0 {
-		st.NeedsRestart = true
+		hasPending = true
 	}
 	l, d, err := m.lv.domain(ctx, cfg.Libvirt.DomainName)
 	if err != nil {
@@ -99,6 +100,7 @@ func (m *Module) status(ctx context.Context, cfg *api.VMConfig) (api.VMStatus, e
 	if !isActive(libvirt.DomainState(state)) {
 		return st, nil
 	}
+	st.NeedsRestart = hasPending // pending cold-plug changes (cleared at the next cold start)
 	st.MaxMem = int64(maxMem) << 10
 	st.Mem = int64(mem) << 10
 	st.CPUs = int(vcpus)

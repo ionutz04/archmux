@@ -24,6 +24,21 @@ import (
 
 const cloudInitSlot = "ide2"
 
+// cloudInitSlotFor picks the CD-ROM slot for the seed ISO: ide2 on i440fx
+// machines (Proxmox convention); q35 has no IDE controller, so the first
+// free SATA slot is used there.
+func cloudInitSlotFor(cfg *api.VMConfig) string {
+	if machineIsI440(cfg.Machine) {
+		if _, taken := cfg.Disks[cloudInitSlot]; !taken {
+			return cloudInitSlot
+		}
+		if s := nextFreeSlot(cfg.Disks, "ide"); s != "" {
+			return s
+		}
+	}
+	return nextFreeSlot(cfg.Disks, "sata")
+}
+
 type cloudInitData struct {
 	UserData    string
 	MetaData    string
@@ -232,12 +247,9 @@ func (m *Module) ensureCloudInit(ctx context.Context, cfg *api.VMConfig, force b
 		if err != nil {
 			return false, err
 		}
-		slot = cloudInitSlot
-		if _, taken := cfg.Disks[slot]; taken {
-			slot = nextFreeSlot(cfg.Disks, "ide")
-			if slot == "" {
-				slot = nextFreeSlot(cfg.Disks, "sata")
-			}
+		slot = cloudInitSlotFor(cfg)
+		if slot == "" {
+			return false, api.BadRequest("no free CD-ROM slot for the cloud-init ISO")
 		}
 		if cfg.Disks == nil {
 			cfg.Disks = map[string]api.DiskConfig{}
