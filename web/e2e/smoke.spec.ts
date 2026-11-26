@@ -64,6 +64,7 @@ test("pending-node accept calls the right endpoint", async ({ page }) => {
 });
 
 test("network apply countdown confirms", async ({ page }) => {
+  const applies = capture(page, "POST", "/api/v1/nodes/omarchyhq/network/apply");
   const confirms = capture(page, "POST", "/api/v1/nodes/omarchyhq/network/confirm");
   await page.goto("/node/omarchyhq/network");
   await expect(page.getByText("virbr-sr")).toBeVisible();
@@ -77,7 +78,11 @@ test("network apply countdown confirms", async ({ page }) => {
   await expect(page.getByTestId("revert-countdown")).toBeVisible();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible({ timeout: 15_000 });
   expect(confirms).toHaveLength(1);
-  expect(confirms[0].postDataJSON().apply_id).toMatch(/^apply-/);
+  // The client chooses the apply id and confirms with the same one.
+  expect(applies).toHaveLength(1);
+  const id = applies[0].postDataJSON().apply_id;
+  expect(id).toMatch(/^[0-9a-f]{16}$/);
+  expect(confirms[0].postDataJSON().apply_id).toBe(id);
 });
 
 test("PAM login form when there is no Tailscale identity", async ({ page }) => {
