@@ -91,6 +91,7 @@ func (r *reconciler) Plan(ctx context.Context, desired []json.RawMessage, owner 
 }
 
 // keepAllocatedSlots: in a declarative object a disk volume "<storage>:<GiB>"
+// (and a NIC without a MAC, see below)
 // (or ":0" with import_from) only allocates when the slot is new. For a slot
 // that already exists the current volume, size and format stay, so a second
 // run is a no-op instead of "disks.virtio0: size must be > 0" or a
@@ -112,6 +113,14 @@ func keepAllocatedSlots(cur, next *api.VMConfig) {
 			d.Format = old.Format
 		}
 		next.Disks[slot] = d
+	}
+	// A NIC without a MAC keeps its current one; otherwise every run
+	// generated a new MAC and reported a (pending) change.
+	for slot, n := range next.Nets {
+		if old, had := cur.Nets[slot]; had && n.MAC == "" && old.MAC != "" {
+			n.MAC = old.MAC
+			next.Nets[slot] = n
+		}
 	}
 }
 

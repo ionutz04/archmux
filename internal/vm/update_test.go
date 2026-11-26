@@ -198,10 +198,12 @@ func TestReconcileKeepsAllocatedSlots(t *testing.T) {
 		Disks: map[string]api.DiskConfig{
 			"virtio0": {Volume: "amxtest2:9010/vm-9010-disk-0.qcow2", Format: "qcow2", SizeB: 3 << 30, Discard: true},
 			"scsi0":   {Volume: "amxtest2:9010/vm-9010-cloudinit.raw", Media: "cdrom", Format: "raw"},
-		}}
+		},
+		Nets: map[string]api.NICConfig{"net0": {Model: "virtio", MAC: "52:54:00:38:94:3b", Network: "amxtest3"}}}
 	applyDefaults(cur)
 	r := &reconciler{m: &Module{}}
-	raw := map[string]json.RawMessage{"name": json.RawMessage(`"amxtest-ans1"`), "disks": json.RawMessage(`{"virtio0":{"volume":"amxtest2:0","discard":true}}`)}
+	raw := map[string]json.RawMessage{"name": json.RawMessage(`"amxtest-ans1"`), "disks": json.RawMessage(`{"virtio0":{"volume":"amxtest2:0","discard":true}}`),
+		"nets": json.RawMessage(`{"net0":{"model":"virtio","network":"amxtest3"}}`)}
 	fields, _, err := r.diff(cur, desiredVM{vmid: 9010, raw: raw})
 	if err != nil {
 		t.Fatal(err)
