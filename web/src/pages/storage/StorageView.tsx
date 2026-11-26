@@ -8,9 +8,11 @@ import {
   Button,
   FileInput,
   Group,
+  Loader,
   Modal,
   NumberInput,
   Progress,
+  ScrollArea,
   Select,
   SimpleGrid,
   Stack,
@@ -30,11 +32,12 @@ import { ObjectView, type TabDef } from "../../components/ObjectView";
 import { StatusBadge } from "../../components/StatusIcon";
 import { useTasks } from "../../components/tasks/TaskContext";
 import { formatBytes, formatDate, shortName } from "../../lib/format";
-import { errorMessage, invalidatePaths, useActionCallbacks } from "../../lib/query";
+import { errorMessage, invalidatePaths, notifyError, useActionCallbacks } from "../../lib/query";
+import { useVolumes } from "../../lib/options";
 import { storagePath } from "../../lib/routes";
 import { uploadFile } from "../../lib/upload";
 import { useQueryClient } from "@tanstack/react-query";
-import { CONTENT_TYPES } from "./StorageList";
+import { CONTENT_TYPES, contentTabLabel } from "./StorageList";
 import { RestoreDialog } from "../vm/BackupTab";
 
 const ic = { size: 16 };
@@ -47,7 +50,7 @@ export default function StorageView() {
     { value: "summary", label: "Summary", icon: <IconList {...ic} />, render: () => <StorageSummary node={node} storage={storage} /> },
     ...CONTENT_TYPES.filter((c) => content.includes(c.value)).map((c) => ({
       value: c.value,
-      label: c.label === "Container" ? "CT volumes" : c.label === "Disk image" ? "VM disks" : `${c.label}s`.replace("Snippetss", "Snippets").replace("Imports", "Import"),
+      label: c.tab,
       icon: <IconDatabase {...ic} />,
       render: () => <ContentTable key={c.value} node={node} storage={storage} content={c.value} />,
     })),
@@ -108,22 +111,22 @@ function ContentTable({ node, storage, content }: { node: string; storage: strin
   const canDownload = ["iso", "vztmpl", "import"].includes(content);
   return (
     <Panel
-      title={CONTENT_TYPES.find((c) => c.value === content)?.label}
+      title={contentTabLabel(content)}
       actions={
         <>
+          {content === "vztmpl" && (
+            <Button size="xs" leftSection={<IconTemplate size={14} />} onClick={() => setDialog("templates")}>
+              Download template
+            </Button>
+          )}
           {canUpload && (
-            <Button size="xs" leftSection={<IconUpload size={14} />} onClick={() => setDialog("upload")}>
+            <Button size="xs" variant={content === "vztmpl" ? "default" : "filled"} leftSection={<IconUpload size={14} />} onClick={() => setDialog("upload")}>
               Upload
             </Button>
           )}
           {canDownload && (
-            <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} onClick={() => setDialog("download")}>
-              Download from URL
-            </Button>
-          )}
-          {content === "vztmpl" && (
-            <Button size="xs" variant="default" leftSection={<IconTemplate size={14} />} onClick={() => setDialog("templates")}>
-              Templates
+            <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} onClick={() => setDialog("download")} title="Download from a URL">
+              From URL…
             </Button>
           )}
           {content === "images" && (
@@ -154,7 +157,7 @@ function ContentTable({ node, storage, content }: { node: string; storage: strin
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {(list.data ?? []).length === 0 && <EmptyRow cols={7} text="Empty." />}
+              {(list.data ?? []).length === 0 && <EmptyRow cols={7} text={content === "vztmpl" ? "No container templates yet. Use “Download template” to get one from the catalogue." : "Empty."} />}
               {(list.data ?? []).map((v) => (
                 <Table.Tr key={v.volid}>
                   <Table.Td>
@@ -214,7 +217,7 @@ function ContentTable({ node, storage, content }: { node: string; storage: strin
       </QueryState>
       {dialog === "upload" && <UploadDialog node={node} storage={storage} content={content as "iso"} onClose={() => setDialog(null)} />}
       {dialog === "download" && <DownloadDialog node={node} storage={storage} content={content as "iso"} onClose={() => setDialog(null)} />}
-      {dialog === "templates" && <TemplatesDialog node={node} storage={storage} onClose={() => setDialog(null)} />}
+      {dialog === "templates" && <TemplateCatalogDialog node={node} storage={storage} onClose={() => setDialog(null)} />}
       {dialog === "alloc" && <AllocDialog node={node} storage={storage} onClose={() => setDialog(null)} />}
       {dialog === "prune" && <PruneDialog node={node} storage={storage} onClose={() => setDialog(null)} />}
       {edit && <VolumeDialog node={node} storage={storage} volume={edit} onClose={() => setEdit(null)} />}
@@ -317,15 +320,88 @@ function DownloadDialog({ node, storage, content, onClose }: { node: string; sto
   );
 }
 
-function TemplatesDialog({ node, storage, onClose }: { node: string; storage: string; onClose: () => void }) {
-  const list = $api.useQuery("get", "/nodes/{node}/aplinfo", { params: { path: { node } } });
-  const dl = $api.useMutation("post", "/nodes/{node}/aplinfo", useActionCallbacks({ invalidate: ["/nodes/{node}/storage"] }));
+export interface TemplateCatalogProps {
+  node: string;
+  /** Target storage; without it the catalogue offers a storage picker (vztmpl storages of the node). */
+  storage?: string;
+  /** Open the task viewer when a download starts (default true). */
+  openTask?: boolean;
+  /** A download task was started for `volid` (`<storage>:vztmpl/<template>`). */
+  onStarted?: (d: { upid: string; volid: string }) => void;
+  /** The download task ended (after the end-of-task refresh). */
+  onDownloaded?: (d: { volid: string; ok: boolean; error?: string }) => void;
+}
+
+/** Template catalogue (aplinfo) with a download action per entry; marks templates the node already has. */
+export function TemplateCatalog({ node, storage: fixed, openTask = true, onStarted, onDownloaded }: TemplateCatalogProps) {
+  const list = $api.useQuery("get", "/nodes/{node}/aplinfo", { params: { path: { node } } }, { enabled: !!node, staleTime: 300_000 });
+  const have = useVolumes("vztmpl", node);
+  const [picked, setPicked] = useState<string | null>(null);
+  const storage = fixed ?? picked ?? have.storages[0]?.value ?? "";
   const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const tasks = useTasks();
+  const dl = $api.useMutation("post", "/nodes/{node}/aplinfo", { onError: (e) => notifyError(e, "Download failed") });
+  // Templates present on any vztmpl storage of the node, by file name -> storages.
+  const present = new Map<string, string[]>();
+  for (const o of have.options) {
+    const [st, rest = ""] = o.value.split(":", 2);
+    const name = rest.replace(/^vztmpl\//, "");
+    present.set(name, [...(present.get(name) ?? []), st]);
+  }
+  const start = (template: string) => {
+    const volid = `${storage}:vztmpl/${template}`;
+    setBusy(template);
+    dl.mutate(
+      { params: { path: { node } }, body: { storage, template } },
+      {
+        onSuccess: (d) => {
+          const upid = (d as { upid?: string } | undefined)?.upid;
+          if (!upid) return;
+          tasks.started(upid, {
+            open: openTask,
+            onEnd: (e) => {
+              setBusy((b) => (b === template ? null : b));
+              onDownloaded?.({ volid, ok: e.status === "ok", error: e.status === "ok" ? undefined : (e.exitstatus ?? e.status) });
+            },
+          });
+          onStarted?.({ upid, volid });
+        },
+        onError: () => setBusy(null),
+      },
+    );
+  };
+  const loadError: unknown = list.error;
+  const f = filter.trim().toLowerCase();
+  const rows = (list.data ?? []).filter((t) => !f || t.template?.toLowerCase().includes(f) || t.os?.toLowerCase().includes(f));
   return (
-    <Modal opened onClose={onClose} title="Container templates" size="xl">
-      <TextInput placeholder="Search" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} mb="xs" />
-      <QueryState q={list}>
-        {() => (
+    <Stack gap="xs">
+      <Group grow align="flex-end">
+        {fixed === undefined && (
+          <Select
+            label="Target storage"
+            data={have.storages}
+            value={storage || null}
+            onChange={setPicked}
+            nothingFoundMessage="No storage on this node holds container templates"
+            placeholder={have.storages.length ? undefined : "No container template storage"}
+          />
+        )}
+        <TextInput label="Search" placeholder="debian, alpine, ubuntu…" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
+      </Group>
+      {list.isPending ? (
+        <Group gap="xs" p="md" data-testid="catalog-loading">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">
+            Loading template catalogue…
+          </Text>
+        </Group>
+      ) : loadError ? (
+        <Alert color="red" title="Failed to load the template catalogue">
+          {errorMessage(loadError)}
+        </Alert>
+      ) : (
+        <ScrollArea.Autosize mah={420}>
           <Table fz="sm" highlightOnHover>
             <Table.Thead>
               <Table.Tr>
@@ -337,9 +413,11 @@ function TemplatesDialog({ node, storage, onClose }: { node: string; storage: st
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {(list.data ?? [])
-                .filter((t) => !filter || t.template?.includes(filter) || t.os?.includes(filter))
-                .map((t) => (
+              {rows.length === 0 && <EmptyRow cols={5} text={f ? "No template matches." : "The catalogue is empty."} />}
+              {rows.map((t) => {
+                const on = present.get(t.template ?? "") ?? [];
+                const here = on.includes(storage);
+                return (
                   <Table.Tr key={t.template}>
                     <Table.Td>{t.os}</Table.Td>
                     <Table.Td>{t.version}</Table.Td>
@@ -348,18 +426,40 @@ function TemplatesDialog({ node, storage, onClose }: { node: string; storage: st
                       <Text size="xs" ff="monospace">
                         {t.template}
                       </Text>
+                      {on.length > 0 && (
+                        <Badge size="xs" color="teal" variant="light">
+                          downloaded ({on.join(", ")})
+                        </Badge>
+                      )}
                     </Table.Td>
                     <Table.Td>
-                      <Button size="xs" onClick={() => dl.mutate({ params: { path: { node } }, body: { storage, template: t.template ?? "" } })}>
-                        Download
+                      <Button
+                        size="xs"
+                        variant={here ? "default" : "filled"}
+                        disabled={!storage || here || (busy !== null && busy !== t.template)}
+                        loading={busy === t.template}
+                        onClick={() => start(t.template ?? "")}
+                        aria-label={`Download ${t.template}`}
+                      >
+                        {here ? "Downloaded" : "Download"}
                       </Button>
                     </Table.Td>
                   </Table.Tr>
-                ))}
+                );
+              })}
             </Table.Tbody>
           </Table>
-        )}
-      </QueryState>
+        </ScrollArea.Autosize>
+      )}
+    </Stack>
+  );
+}
+
+/** The template catalogue as a dialog (storage view, primary action of the template tab). */
+export function TemplateCatalogDialog({ node, storage, onClose }: { node: string; storage?: string; onClose: () => void }) {
+  return (
+    <Modal opened onClose={onClose} title={storage ? `Download a container template to ${storage}` : "Download a container template"} size="xl">
+      <TemplateCatalog node={node} storage={storage} onStarted={onClose} />
     </Modal>
   );
 }
