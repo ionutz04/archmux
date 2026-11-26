@@ -242,7 +242,11 @@ func (m *Module) doApply(ctx context.Context, log tasks.Logger, id string, timeo
 			return nil, "", err
 		}
 	}
-	if err := m.docker.Sync(ctx, bridgesOf(desired)); err != nil {
+	owned := map[string]bool{}
+	for _, b := range append(bridgesOf(desired), rec.BridgesBefore...) {
+		owned[b] = true
+	}
+	if err := m.docker.Sync(ctx, bridgesOf(desired), owned); err != nil {
 		log.Printf("warning: DOCKER-USER rules: %v", err)
 	}
 	// Move pending changes to applied.
@@ -264,7 +268,7 @@ func (m *Module) doApply(ctx context.Context, log tasks.Logger, id string, timeo
 	if len(ops) > 0 {
 		if _, err := m.st.Txn(ctx, ops); err != nil {
 			_ = backend.Restore(context.WithoutCancel(ctx), cp)
-			_ = m.docker.Sync(ctx, rec.BridgesBefore)
+			_ = m.docker.Sync(ctx, rec.BridgesBefore, owned)
 			m.dropRecord()
 			return nil, "", err
 		}
@@ -332,7 +336,16 @@ func (m *Module) revert(ctx context.Context, rec applyRecord) error {
 			errs = append(errs, err)
 		}
 	}
-	if err := m.docker.Sync(ctx, rec.BridgesBefore); err != nil {
+	owned := map[string]bool{}
+	for _, b := range rec.BridgesBefore {
+		owned[b] = true
+	}
+	if st, err := m.load(ctx); err == nil {
+		for _, b := range bridgesOf(appliedConfigs(st)) {
+			owned[b] = true
+		}
+	}
+	if err := m.docker.Sync(ctx, rec.BridgesBefore, owned); err != nil {
 		errs = append(errs, err)
 	}
 	for _, k := range sortedKeys(rec.Snapshot) {

@@ -89,7 +89,7 @@ func (m *Module) Init(ctx context.Context, d *server.Deps) error {
 			mode = d.Config.Network.DockerCompat
 		}
 	}
-	m.docker = &DockerCompat{Mode: mode, Run: m.run}
+	m.docker = &DockerCompat{Mode: mode, Run: m.run, Exists: func(n string) bool { _, ok := m.host.Link(n); return ok }}
 	m.stateDir = m.opts.StateDir
 	if m.stateDir == "" && d.Config != nil {
 		m.stateDir = d.Config.StateFile("network")
@@ -167,7 +167,7 @@ func (m *Module) dockerLoop(ctx context.Context) {
 			m.mu.Lock()
 			st, err := m.load(ctx)
 			if err == nil {
-				err = m.docker.Sync(ctx, bridgesOf(appliedConfigs(st)))
+				err = m.docker.Sync(ctx, bridgesOf(appliedConfigs(st)), nil)
 			}
 			m.mu.Unlock()
 			if err != nil {

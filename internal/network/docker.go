@@ -16,6 +16,9 @@ type DockerCompat struct {
 	Run  Runner
 	// Tools are the iptables front-ends to manage (iptables, ip6tables).
 	Tools []string
+	// Exists reports whether an interface exists (rules of vanished
+	// bridges are always cleaned up).
+	Exists func(name string) bool
 }
 
 const dockerChain = "DOCKER-USER"
@@ -85,10 +88,12 @@ func splitRule(line string) []string {
 	return out
 }
 
-// Sync makes the archmox rules in DOCKER-USER match bridges exactly:
-// missing rules are inserted at the top, rules for other bridges removed.
-// Foreign rules are never touched.
-func (d *DockerCompat) Sync(ctx context.Context, bridges []string) error {
+// Sync inserts missing archmox rules for bridges at the top of DOCKER-USER
+// and removes archmox rules of other bridges when this daemon owns them
+// (owned[br]) or the bridge no longer exists. Rules of bridges that exist
+// but are unknown here (e.g. another archmox instance on the host) and all
+// foreign rules are left alone.
+func (d *DockerCompat) Sync(ctx context.Context, bridges []string, owned map[string]bool) error {
 	want := map[string]bool{}
 	for _, b := range bridges {
 		if validIfName(b) {
@@ -121,6 +126,9 @@ func (d *DockerCompat) Sync(ctx context.Context, bridges []string) error {
 		for _, br := range names {
 			rules := have[br]
 			if want[br] && hasBoth(rules, br) && len(rules) == 2 {
+				continue
+			}
+			if !want[br] && !owned[br] && d.Exists != nil && d.Exists(br) {
 				continue
 			}
 			for _, spec := range rules {
