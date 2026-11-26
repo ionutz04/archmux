@@ -91,15 +91,24 @@ func (d *driver) SetMetadata(ctx context.Context, name string, vmid api.VMID) er
 	}
 	el := metadataElement(cfg, d.m.env())
 	el.DelAttr(mdXMLNS)
-	// libvirt expects the element without its prefix declaration; it adds
-	// the namespace from the uri/key arguments.
-	xml := strings.Replace(el.String(), "<"+mdGuest, "<"+mdGuest+" xmlns:"+mdPrefix+"='"+hypervisor.MetadataNS+"'", 1)
+	xml := setMetadataXML(el.String())
 	flags := libvirt.DomainAffectConfig
 	if st, _, err := l.DomainGetState(dom, 0); err == nil && isActive(libvirt.DomainState(st)) {
 		flags |= libvirt.DomainAffectLive
 	}
 	err = l.DomainSetMetadata(dom, int32(libvirt.DomainMetadataElement), libvirt.OptString{xml}, libvirt.OptString{mdPrefix}, libvirt.OptString{hypervisor.MetadataNS}, flags)
 	return lvErr(err)
+}
+
+// setMetadataXML turns the rendered <archmox:guest> element into the form
+// virDomainSetMetadata accepts: no namespace declaration and no prefixes.
+// libvirt puts the element into the namespace given as uri and prefixes it
+// (and its children) with key itself; an element that declares the
+// namespace fails with "failed to create a new XML namespace" (libvirt
+// 12.8), and prefixes without a declaration are not well-formed.
+func setMetadataXML(rendered string) string {
+	r := strings.NewReplacer("<"+mdPrefix+":", "<", "</"+mdPrefix+":", "</")
+	return r.Replace(rendered)
 }
 
 func (d *driver) RemoveMetadata(ctx context.Context, name string) error {

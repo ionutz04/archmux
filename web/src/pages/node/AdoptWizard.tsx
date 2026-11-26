@@ -250,6 +250,18 @@ function AdoptDialog({ node, cand, onClose }: { node: string; cand: AdoptCandida
                     </Table.Tbody>
                   </Table>
                 )}
+                {(plan.nets ?? []).map((n) => (
+                  <Text key={n.slot} size="xs" ff="monospace">
+                    {n.slot}: {n.mac} on {n.source} → network {n.network || "-"}
+                  </Text>
+                ))}
+                {(plan.create_storages?.length ?? 0) + (plan.register_networks?.length ?? 0) > 0 && (
+                  <Text size="sm">
+                    {plan.create_storages?.length ? <>Creates storage {plan.create_storages.join(", ")}. </> : null}
+                    {plan.register_networks?.length ? <>Registers libvirt network {plan.register_networks.join(", ")}. </> : null}
+                    Release removes them again.
+                  </Text>
+                )}
                 <IssueList issues={plan.issues} />
                 <Text size="sm" fw={600}>
                   Steps

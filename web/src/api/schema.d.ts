@@ -3664,6 +3664,22 @@ export interface components {
                 severity?: "info" | "warning" | "blocker";
                 message?: string;
             }[];
+            /** @description libvirt autostart flag (kept unless handover_autostart) */
+            autostart?: boolean;
+            nets?: {
+                slot?: string;
+                mac?: string;
+                /** @description libvirt network or bridge */
+                source?: string;
+                /** @description archmox network ID */
+                network?: string;
+            }[];
+            /** @description storages the adoption creates (release removes them) */
+            create_storages?: string[];
+            /** @description libvirt networks the adoption registers (release unregisters them) */
+            register_networks?: string[];
+            /** @description dry run (vm): the config the domain is imported as */
+            config?: components["schemas"]["VMConfig"];
         };
         AdoptRequest: {
             /** @enum {string} */
@@ -8294,6 +8310,8 @@ export interface operations {
         };
         responses: {
             202: components["responses"]["Task"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     adoptBackups: {

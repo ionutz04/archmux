@@ -28,7 +28,7 @@ It does not:
 
 - touch `ubuntu2204`, the libvirt networks `default` and `sportradar`, Docker,
   `enp86s0`, NetworkManager connections or the ufw rules. Adoption is a separate,
-  later step (`docs/runbooks/ADOPTION.md`, WP-migrate).
+  later step (`docs/ADOPT-RUN.md`, WP-migrate).
 - add ufw rules. `network.ufw_allow_bridges` (default true, **pending
   confirmation**) only acts when archmox later creates a bridge or libvirt
   network. To rule it out entirely, add `network: {ufw_allow_bridges: false}` to

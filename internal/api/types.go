@@ -908,6 +908,24 @@ type AdoptCandidate struct {
 	VMID    VMID         `json:"vmid,omitempty"` // proposed or actual
 	Disks   []AdoptDisk  `json:"disks,omitempty"`
 	Issues  []AdoptIssue `json:"issues,omitempty"`
+	// Autostart is the libvirt autostart flag (adoption keeps it unless
+	// handover_autostart is set).
+	Autostart bool `json:"autostart,omitempty"`
+	// Nets maps the domain's interfaces to archmox networks (vm).
+	Nets []AdoptNIC `json:"nets,omitempty"`
+	// CreateStorages and RegisterNetworks list what the adoption creates
+	// besides the guest; release removes exactly these again.
+	CreateStorages   []string `json:"create_storages,omitempty"`
+	RegisterNetworks []string `json:"register_networks,omitempty"`
+	// Config is the archmox config the domain is imported as (dry run, vm).
+	Config *VMConfig `json:"config,omitempty"`
+}
+
+type AdoptNIC struct {
+	Slot    string `json:"slot"` // net0
+	MAC     string `json:"mac"`
+	Source  string `json:"source"`            // libvirt network or bridge name
+	Network string `json:"network,omitempty"` // archmox network ID ("" = none)
 }
 
 type AdoptDisk struct {

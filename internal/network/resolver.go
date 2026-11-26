@@ -172,3 +172,46 @@ func (m *Module) RegisterLibvirt(ctx context.Context, name string, baseXML strin
 	c.Digest = digest(rev)
 	return c, nil
 }
+
+// UnregisterLibvirt is the inverse of RegisterLibvirt (adoption release):
+// it deletes the NetworkConfig and base XML of an adopted libvirt network.
+// libvirt is not changed. It fails with conflict while guests on this node
+// use the network or when the network was not adopted; a network that is
+// not registered is not an error.
+func (m *Module) UnregisterLibvirt(ctx context.Context, name string) error {
+	if err := m.ready(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, err := m.st.Get(ctx, store.KeyNetwork(m.node, name))
+	if api.IsCode(err, api.CodeNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var c api.NetworkConfig
+	if err := json.Unmarshal(e.Value, &c); err != nil {
+		return err
+	}
+	if c.Type != api.NetLibvirt || c.Libvirt == nil || !c.Libvirt.Adopted {
+		return api.Conflict("network %s is not an adopted libvirt network", name)
+	}
+	users, err := m.guestsUsing(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(users) > 0 {
+		return api.Conflict("network %s is used by guests %v", name, users)
+	}
+	ops := []store.Op{{Key: store.KeyNetwork(m.node, name), ExpectRev: e.Revision}}
+	if _, err := m.st.Get(ctx, store.KeyNetworkBaseXML(m.node, name)); err == nil {
+		ops = append(ops, store.Op{Key: store.KeyNetworkBaseXML(m.node, name), ExpectRev: store.AnyRevision})
+	}
+	if _, err := m.st.Txn(ctx, ops); err != nil {
+		return err
+	}
+	m.publish(name)
+	return nil
+}

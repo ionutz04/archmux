@@ -83,6 +83,7 @@ const (
 	PrefixAccess   = "/access/"
 	PrefixBackup   = "/backup/"
 	PrefixCA       = "/ca/"
+	PrefixAdopt    = "/adopt/"
 )
 
 const (
@@ -120,6 +121,13 @@ func KeyRole(id string) string                 { return "/access/roles/" + id }
 func KeyToken(userid, tokenid string) string   { return "/access/tokens/" + userid + "/" + tokenid }
 func KeyPool(id string) string                 { return "/access/pools/" + id }
 func KeyBackupJob(id string) string            { return "/backup/jobs/" + id }
+
+// KeyAdoptRecord is WP-migrate's record of what one adoption created (kind
+// "vm" with the VMID as name, or "network"); release reads it to undo
+// exactly that.
+func KeyAdoptRecord(node, kind, name string) string {
+	return "/adopt/" + node + "/" + kind + "/" + name
+}
 
 // ValidKey rejects keys that would break prefix semantics.
 func ValidKey(k string) bool {
