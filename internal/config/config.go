@@ -2,14 +2,29 @@
 //
 // CONTRACT: the yaml keys are documented in docs/ARCHITECTURE.md §6 and used
 // by the Ansible role template (ansible/.../archmox_node/templates/archmox.yaml.j2).
-// Owned by WP-core. YAML parsing (gopkg.in/yaml.v3) is added by WP-core;
-// the skeleton only defines the types and defaults.
+// Owned by WP-core.
+//
+// Loading: the file is decoded with gopkg.in/yaml.v3 over Defaults() with
+// KnownFields (unknown keys are errors). The "resources" section is decoded
+// through encoding/json into api.ApplyRequest, so it uses exactly the JSON
+// field names of the API types (snake_case) and rejects unknown fields too.
 package config
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"archmox.dev/archmox/internal/api"
 )
@@ -58,8 +73,10 @@ type Config struct {
 	Tasks     TasksConfig     `yaml:"tasks" json:"tasks"`
 	Log       LogConfig       `yaml:"log" json:"log"`
 	// Resources are reconciled on startup and on `archmox config apply`
-	// through the same engine as POST /api/v1/apply.
-	Resources *api.ApplyRequest `yaml:"resources,omitempty" json:"resources,omitempty"`
+	// through the same engine as POST /api/v1/apply. The yaml tag is "-"
+	// because Load decodes this section separately (JSON field names of
+	// api.ApplyRequest); the file key is still "resources".
+	Resources *api.ApplyRequest `yaml:"-" json:"resources,omitempty"`
 }
 
 type NodeConfig struct {
@@ -232,21 +249,85 @@ func Defaults() *Config {
 }
 
 // Load reads path (DefaultPath if empty) over Defaults() and validates it.
-// A missing file is not an error: the defaults describe a working single node.
-//
-// TODO(WP-core): parse YAML with gopkg.in/yaml.v3 (KnownFields(true)).
+// A missing or empty file is not an error: the defaults describe a working
+// single node. Errors from parsing are plain errors with the file name and
+// line; semantic errors are *api.Error (CodeValidation) with Fields set.
 func Load(path string) (*Config, error) {
 	if path == "" {
 		path = DefaultPath
 	}
-	c := Defaults()
-	if _, err := os.Stat(path); err != nil {
-		if os.IsNotExist(err) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c := Defaults()
 			return c, c.Validate()
 		}
 		return nil, err
 	}
-	return nil, api.ErrNotImplemented
+	c, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// fileConfig adds the raw resources node to Config for decoding.
+type fileConfig struct {
+	Config    `yaml:",inline"`
+	Resources yaml.Node `yaml:"resources"`
+}
+
+// Parse decodes YAML over Defaults() and validates the result.
+func Parse(data []byte) (*Config, error) {
+	fc := fileConfig{Config: *Defaults()}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&fc); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	// A second document in the file is almost certainly a mistake.
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		return nil, errors.New("multiple YAML documents are not supported")
+	}
+	c := fc.Config
+	if fc.Resources.Kind != 0 && !(fc.Resources.Kind == yaml.ScalarNode && fc.Resources.Tag == "!!null") {
+		res, err := decodeResources(&fc.Resources)
+		if err != nil {
+			return nil, err
+		}
+		c.Resources = res
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// decodeResources converts the YAML node to JSON and decodes it strictly
+// into api.ApplyRequest. Owner defaults to api.ManagedByConfig.
+func decodeResources(n *yaml.Node) (*api.ApplyRequest, error) {
+	var generic any
+	if err := n.Decode(&generic); err != nil {
+		return nil, fmt.Errorf("resources: %w", err)
+	}
+	js, err := json.Marshal(generic)
+	if err != nil {
+		return nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
+	}
+	var req api.ApplyRequest
+	dec := json.NewDecoder(bytes.NewReader(js))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return nil, fmt.Errorf("resources (line %d): %w", n.Line, err)
+	}
+	if req.Owner == "" {
+		req.Owner = api.ManagedByConfig
+	}
+	if req.DryRun {
+		return nil, fmt.Errorf("resources (line %d): dry_run is not allowed in the config file", n.Line)
+	}
+	return &req, nil
 }
 
 // Validate checks semantic constraints. It returns *api.Error with Fields set.
@@ -258,14 +339,161 @@ func (c *Config) Validate() error {
 	if !api.NodeNameRe.MatchString(c.Node.Name) {
 		f["node.name"] = "must be a lowercase DNS label"
 	}
-	if c.Node.VMIDRange[0] < int(api.MinVMID) || c.Node.VMIDRange[1] < c.Node.VMIDRange[0] {
-		f["node.vmid_range"] = "invalid range"
+	if c.Node.VMIDRange[0] < int(api.MinVMID) || c.Node.VMIDRange[1] > int(api.MaxVMID) || c.Node.VMIDRange[1] < c.Node.VMIDRange[0] {
+		f["node.vmid_range"] = fmt.Sprintf("must be [lo, hi] with %d <= lo <= hi <= %d", api.MinVMID, api.MaxVMID)
+	}
+	abs := func(key, v string, required bool) {
+		if v == "" {
+			if required {
+				f[key] = "required"
+			}
+			return
+		}
+		if !filepath.IsAbs(v) {
+			f[key] = "must be an absolute path"
+		}
+	}
+	abs("paths.state_dir", c.Paths.StateDir, true)
+	abs("paths.run_dir", c.Paths.RunDir, true)
+	abs("listen.socket", c.Listen.Socket, true)
+	abs("listen.proxy_socket", c.Listen.ProxySocket, true)
+	abs("tailscale.socket", c.Tailscale.Socket, true)
+	abs("libvirt.socket", c.Libvirt.Socket, false)
+	abs("libvirt.backup_dir", c.Libvirt.BackupDir, true)
+	abs("lxc.path", c.LXC.Path, true)
+	if c.Listen.Socket != "" && c.Listen.Socket == c.Listen.ProxySocket {
+		f["listen.proxy_socket"] = "must differ from listen.socket"
+	}
+	if c.Listen.HTTP != "" {
+		if _, port, err := net.SplitHostPort(c.Listen.HTTP); err != nil {
+			f["listen.http"] = "must be host:port"
+		} else if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+			f["listen.http"] = "invalid port"
+		}
+	}
+	if c.Listen.ClusterPort < 1 || c.Listen.ClusterPort > 65535 {
+		f["listen.cluster_port"] = "must be 1..65535"
+	}
+	if c.Tailscale.Serve.HTTPSPort < 1 || c.Tailscale.Serve.HTTPSPort > 65535 {
+		f["tailscale.serve.https_port"] = "must be 1..65535"
+	}
+	for i, u := range c.Auth.Tailscale.Users {
+		k := fmt.Sprintf("auth.tailscale.users[%d]", i)
+		if u.Login == "" || strings.ContainsAny(u.Login, " \t:/!") {
+			f[k+".login"] = "must be a Tailscale login name"
+		}
+		if len(u.Roles) == 0 {
+			f[k+".roles"] = "at least one role required"
+		}
+		if u.Path != "" && !strings.HasPrefix(u.Path, "/") {
+			f[k+".path"] = "must start with /"
+		}
+	}
+	if c.Auth.PAM.Enabled && (c.Auth.PAM.Service == "" || strings.Contains(c.Auth.PAM.Service, "/")) {
+		f["auth.pam.service"] = "must be a PAM service name"
+	}
+	if c.Auth.TicketLifetime.D() < time.Minute {
+		f["auth.ticket_lifetime"] = "must be at least 1m"
 	}
 	if c.Cluster.MaxVoters < 1 || c.Cluster.MaxVoters%2 == 0 {
 		f["cluster.max_voters"] = "must be an odd number >= 1"
+	}
+	if c.Cluster.Name != "" && !api.NodeNameRe.MatchString(c.Cluster.Name) {
+		f["cluster.name"] = "must be a lowercase DNS label"
+	}
+	if c.Cluster.Discovery.Enabled && c.Cluster.Discovery.Interval.D() < time.Second {
+		f["cluster.discovery.interval"] = "must be at least 1s"
+	}
+	for i, t := range c.Cluster.Discovery.Tags {
+		if !strings.HasPrefix(t, "tag:") {
+			f[fmt.Sprintf("cluster.discovery.tags[%d]", i)] = "must start with tag:"
+		}
+	}
+	switch aa := c.Cluster.AutoAccept; aa {
+	case "none", "all":
+	default:
+		for _, t := range strings.Split(aa, ",") {
+			if !strings.HasPrefix(strings.TrimSpace(t), "tag:") {
+				f["cluster.auto_accept"] = `must be "none", "all" or comma-separated tags (tag:...)`
+				break
+			}
+		}
+	}
+	switch ai := c.Cluster.Join.AcceptInvitations; {
+	case ai == "fresh", ai == "always", ai == "never":
+	case strings.HasPrefix(ai, "cluster:") && len(ai) > len("cluster:"):
+	default:
+		f["cluster.join.accept_invitations"] = `must be "fresh", "always", "never" or "cluster:<id>[,<id>]"`
+	}
+	if c.Libvirt.URI == "" {
+		f["libvirt.uri"] = "required"
+	}
+	if c.Libvirt.DomainPrefix == "" {
+		f["libvirt.domain_prefix"] = "required"
+	}
+	switch c.Network.Backend {
+	case "auto", "networkmanager", "networkd":
+	default:
+		f["network.backend"] = "must be auto, networkmanager or networkd"
+	}
+	switch c.Network.DockerCompat {
+	case "auto", "on", "off":
+	default:
+		f["network.docker_compat"] = "must be auto, on or off"
+	}
+	if c.Network.ApplyTimeout.D() < 5*time.Second {
+		f["network.apply_timeout"] = "must be at least 5s"
+	}
+	for i, cidr := range c.Firewall.ManagementCIDRs {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			f[fmt.Sprintf("firewall.management_cidrs[%d]", i)] = "invalid CIDR"
+		}
+	}
+	if c.Tasks.MaxWorkers < 1 {
+		f["tasks.max_workers"] = "must be >= 1"
+	}
+	if c.Tasks.KeepFor.D() < time.Hour {
+		f["tasks.keep_for"] = "must be at least 1h"
+	}
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		f["log.level"] = "must be debug, info, warn or error"
+	}
+	if r := c.Resources; r != nil {
+		for i, s := range r.Storages {
+			if !api.StorageIDRe.MatchString(s.ID) {
+				f[fmt.Sprintf("resources.storages[%d].storage", i)] = "invalid storage id"
+			}
+		}
 	}
 	if len(f) > 0 {
 		return api.Validation(f)
 	}
 	return nil
+}
+
+// StateFile returns a path below paths.state_dir.
+func (c *Config) StateFile(elem ...string) string {
+	return filepath.Join(append([]string{c.Paths.StateDir}, elem...)...)
+}
+
+// FormatError renders a Load/Validate error for humans, listing per-field
+// validation messages one per line.
+func FormatError(err error) string {
+	var e *api.Error
+	if !errors.As(err, &e) || len(e.Fields) == 0 {
+		return err.Error()
+	}
+	keys := make([]string, 0, len(e.Fields))
+	for k := range e.Fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(err.Error())
+	for _, k := range keys {
+		fmt.Fprintf(&b, "\n  %s: %s", k, e.Fields[k])
+	}
+	return b.String()
 }
