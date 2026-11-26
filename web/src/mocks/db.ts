@@ -12,6 +12,8 @@ import type {
   ClusterOptions,
   CTConfig,
   DNSConfig,
+  FirewallGroup,
+  FirewallIPSet,
   FirewallOptions,
   FirewallRule,
   Group,
@@ -20,6 +22,7 @@ import type {
   NotificationTarget,
   PendingChange,
   PendingNode,
+  Pool,
   Role,
   Snapshot,
   StorageConfig,
@@ -77,6 +80,9 @@ export interface DB {
   dns: DNSConfig;
   timezone: string;
   fw: Map<string, { options: FirewallOptions; rules: FirewallRule[] }>;
+  fwGroups: FirewallGroup[];
+  fwIPSets: FirewallIPSet[];
+  pools: Pool[];
   backupJobs: BackupJob[];
   adoptCandidates: AdoptCandidate[];
   services: { name: string; desc: string; active: string; sub: string; enabled: string }[];
@@ -319,6 +325,11 @@ export function seed(): DB {
     fw: new Map([
       ["cluster", { options: { enable: false, policy_in: "DROP", policy_out: "ACCEPT", digest: "f1" }, rules: [{ pos: 0, type: "in", action: "ACCEPT", macro: "SSH", source: "100.64.0.0/10", enable: true, comment: "tailnet ssh" }] }],
     ]),
+    fwGroups: [
+      { group: "webserver", comment: "HTTP and HTTPS in", rules: [{ pos: 0, type: "in", action: "ACCEPT", macro: "HTTPS", enable: true }, { pos: 1, type: "in", action: "ACCEPT", macro: "HTTP", enable: true }] },
+    ],
+    fwIPSets: [{ name: "management", comment: "admin workstations", entries: [{ cidr: "100.64.0.0/10", comment: "tailnet" }, { cidr: "192.168.88.20", nomatch: false }] }],
+    pools: [{ poolid: "lab", comment: "lab guests", vms: [100], storage: ["local"] }],
     backupJobs: [
       { id: "nightly", enabled: true, schedule: "*-*-* 02:00", storage: "local", all: true, mode: "snapshot", compress: "zstd", retention: { keep_daily: 7, keep_weekly: 4 } },
     ],

@@ -64,11 +64,12 @@ systemctl status archmoxd archmox-proxy --no-pager
 journalctl -u archmoxd -b --no-pager | tail -30
 ```
 
-Don't enable `archmox-guests` yet. Its `ExecStart`/`ExecStop` call
-`archmox node startall|stopall`, which aren't implemented yet (route drift:
-`/nodes/{node}/startall` and `stopall` are spec-only). The unit would fail,
-and once those calls exist it would start and stop guests at boot and
-shutdown. Enable it only after adoption, as a deliberate step.
+`archmox-guests` (optional, a deliberate step) runs `archmox node startall
+--onboot` at boot and `archmox node stopall` at shutdown. It only handles
+guests archmox created: adopted guests, including `ubuntu2204`, are skipped
+in both directions and stay with libvirt autostart and `libvirt-guests`. With
+no archmox-created guests it does nothing. Never stop it by hand: that runs
+`stopall`.
 
 ## 4. Verify (read-only)
 
@@ -127,10 +128,9 @@ not affected by any of these.
 
 ## Known gaps at this build
 
-- These are spec-only: adopt, backup/restore, startall/stopall, node shell
-  (`/nodes/{node}/termproxy`), guest and storage `rrddata`, updates, DNS PUT.
+- These are spec-only: adopt, backup/restore, updates, DNS PUT.
   The UI shows errors for those views.
-- The UI has no views yet for pools or for firewall groups, IP sets and the
-  ruleset (`web/src/openapi-usage.test.ts` `UI_TODO`).
+- The node shell needs a PAM login (realm `pam`); Tailscale and token
+  principals get a clear refusal because they have no unix account.
 - Remind the user to remove `/etc/sudoers.d/archmox-dev` at the end of the
   build (DECISIONS.md #10).

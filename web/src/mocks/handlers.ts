@@ -13,9 +13,13 @@ import type {
   BackupRequest,
   CloneRequest,
   CTConfig,
+  FirewallGroup,
+  FirewallIPSet,
   FirewallOptions,
   FirewallRule,
   Group,
+  IPSetEntry,
+  Pool,
   NetworkConfig,
   PendingChange,
   Resource,
@@ -1391,6 +1395,154 @@ export const handlers = [
   ...fwHandlers("/nodes/:node/firewall", (p) => `node/${p.node}`),
   http.get(`${B}/nodes/:node/firewall/log`, authed(() => json(["0 5 archmox-fw: IN=tailscale0 SRC=100.88.4.17 DST=100.123.22.5 PROTO=TCP DPT=22 ACCEPT"]))),
   ...fwHandlers("/nodes/:node/:guesttype/:vmid/firewall", (p) => `guest/${p.vmid}`),
+
+  http.get(`${B}/cluster/firewall/groups`, authed(() => json(db.fwGroups))),
+  http.post(
+    `${B}/cluster/firewall/groups`,
+    authed(async ({ request }) => {
+      const g = await body<FirewallGroup>(request);
+      if (db.fwGroups.some((x) => x.group === g.group)) return problem(409, "conflict", "security group exists");
+      db.fwGroups.push({ ...g, rules: g.rules ?? [] });
+      return noContent();
+    }),
+  ),
+  http.get(`${B}/cluster/firewall/groups/:group`, authed(({ params }) => {
+    const g = db.fwGroups.find((x) => x.group === params.group);
+    return g ? json(g.rules ?? []) : problem(404, "not_found", "no such security group");
+  })),
+  http.post(
+    `${B}/cluster/firewall/groups/:group`,
+    authed(async ({ request, params }) => {
+      const g = db.fwGroups.find((x) => x.group === params.group);
+      if (!g) return problem(404, "not_found", "no such security group");
+      g.rules = [await body<FirewallRule>(request), ...(g.rules ?? [])];
+      renumber(g.rules);
+      return noContent();
+    }),
+  ),
+  http.delete(
+    `${B}/cluster/firewall/groups/:group`,
+    authed(({ params }) => {
+      const used = [...db.fw.values()].some((s) => s.rules.some((r) => r.type === "group" && r.action === params.group));
+      if (used) return problem(409, "conflict", "a rule references this security group");
+      db.fwGroups = db.fwGroups.filter((g) => g.group !== params.group);
+      return noContent();
+    }),
+  ),
+  http.put(
+    `${B}/cluster/firewall/groups/:group/:pos`,
+    authed(async ({ request, params }) => {
+      const g = db.fwGroups.find((x) => x.group === params.group);
+      const pos = Number(params.pos);
+      if (!g?.rules?.[pos]) return problem(404, "not_found", "no such rule");
+      const b = await body<FirewallRule & { moveto?: number }>(request);
+      g.rules[pos] = { ...g.rules[pos], ...b };
+      if (typeof b.moveto === "number") {
+        const [r] = g.rules.splice(pos, 1);
+        g.rules.splice(b.moveto, 0, r);
+      }
+      renumber(g.rules);
+      return noContent();
+    }),
+  ),
+  http.delete(
+    `${B}/cluster/firewall/groups/:group/:pos`,
+    authed(({ params }) => {
+      const g = db.fwGroups.find((x) => x.group === params.group);
+      g?.rules?.splice(Number(params.pos), 1);
+      if (g?.rules) renumber(g.rules);
+      return noContent();
+    }),
+  ),
+  http.get(`${B}/cluster/firewall/ipset`, authed(() => json(db.fwIPSets))),
+  http.post(
+    `${B}/cluster/firewall/ipset`,
+    authed(async ({ request }) => {
+      const s = await body<FirewallIPSet>(request);
+      if (db.fwIPSets.some((x) => x.name === s.name)) return problem(409, "conflict", "IP set exists");
+      db.fwIPSets.push({ ...s, entries: s.entries ?? [] });
+      return noContent();
+    }),
+  ),
+  http.get(`${B}/cluster/firewall/ipset/:name`, authed(({ params }) => {
+    const s = db.fwIPSets.find((x) => x.name === params.name);
+    return s ? json(s.entries ?? []) : problem(404, "not_found", "no such IP set");
+  })),
+  http.post(
+    `${B}/cluster/firewall/ipset/:name`,
+    authed(async ({ request, params }) => {
+      const s = db.fwIPSets.find((x) => x.name === params.name);
+      if (!s) return problem(404, "not_found", "no such IP set");
+      const e = await body<IPSetEntry>(request);
+      if ((s.entries ?? []).some((x) => x.cidr === e.cidr)) return problem(409, "conflict", "entry exists");
+      s.entries = [...(s.entries ?? []), e];
+      return noContent();
+    }),
+  ),
+  http.delete(
+    `${B}/cluster/firewall/ipset/:name`,
+    authed(({ params }) => {
+      const used = [...db.fw.values()].some((s) => s.rules.some((r) => r.source === `+${String(params.name)}` || r.dest === `+${String(params.name)}`));
+      if (used) return problem(409, "conflict", "a rule references this IP set");
+      db.fwIPSets = db.fwIPSets.filter((s) => s.name !== params.name);
+      return noContent();
+    }),
+  ),
+  http.delete(
+    `${B}/cluster/firewall/ipset/:name/:cidr`,
+    authed(({ params }) => {
+      const s = db.fwIPSets.find((x) => x.name === params.name);
+      if (s) s.entries = (s.entries ?? []).filter((e) => e.cidr !== decodeURIComponent(String(params.cidr)));
+      return noContent();
+    }),
+  ),
+  http.get(`${B}/nodes/:node/firewall/ruleset`, authed(({ params }) => {
+    const o = fw("cluster").options;
+    return json({
+      enabled: !!o.enable,
+      loaded: !!o.enable,
+      script: `# node ${String(params.node)} (generated by archmox)\ntable inet archmox {\n  chain input {\n    type filter hook input priority filter; policy ${(o.policy_in ?? "DROP").toLowerCase()};\n    iifname "lo" accept\n  }\n}\n`,
+    });
+  })),
+
+  // ------------------------------------------------------------------ pools
+  http.get(`${B}/pools`, authed(() => json(db.pools))),
+  http.post(
+    `${B}/pools`,
+    authed(async ({ request }) => {
+      const p = await body<Pool>(request);
+      if (db.pools.some((x) => x.poolid === p.poolid)) return problem(409, "conflict", "pool exists");
+      db.pools.push({ poolid: p.poolid, comment: p.comment, vms: p.vms ?? [], storage: p.storage ?? [] });
+      return json(p);
+    }),
+  ),
+  http.get(`${B}/pools/:poolid`, authed(({ params }) => {
+    const p = db.pools.find((x) => x.poolid === params.poolid);
+    return p ? json(p) : problem(404, "not_found", "no such pool");
+  })),
+  http.put(
+    `${B}/pools/:poolid`,
+    authed(async ({ request, params }) => {
+      const p = db.pools.find((x) => x.poolid === params.poolid);
+      if (!p) return problem(404, "not_found", "no such pool");
+      const b = await body<{ comment?: string; vms?: number[]; storage?: string[]; delete?: boolean }>(request);
+      if (b.comment !== undefined) p.comment = b.comment;
+      const merge = <T,>(cur: T[] | undefined, add: T[] | undefined) =>
+        b.delete ? (cur ?? []).filter((x) => !(add ?? []).includes(x)) : [...new Set([...(cur ?? []), ...(add ?? [])])];
+      p.vms = merge(p.vms, b.vms);
+      p.storage = merge(p.storage, b.storage);
+      return updated();
+    }),
+  ),
+  http.delete(
+    `${B}/pools/:poolid`,
+    authed(({ params }) => {
+      const p = db.pools.find((x) => x.poolid === params.poolid);
+      if (p && ((p.vms ?? []).length || (p.storage ?? []).length)) return problem(409, "conflict", "pool is not empty");
+      db.pools = db.pools.filter((x) => x.poolid !== params.poolid);
+      return noContent();
+    }),
+  ),
 
   // ------------------------------------------------------------------ adopt
   http.get(`${B}/nodes/:node/adopt/scan`, authed(() =>

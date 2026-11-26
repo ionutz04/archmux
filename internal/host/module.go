@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -51,6 +52,22 @@ type Module struct {
 	Env    Env
 	NoLoop bool // don't start the collector goroutine
 
+	// LookupUser and ShellArgv are overridable for tests (host shell).
+	LookupUser func(name string) (*user.User, error)
+	ShellArgv  func(unixUser string) []string
+
+	vms  VMDriver
+	cts  CTDriver
+	stor StorageStatuser
+
+	sleep   func(ctx context.Context, d time.Duration)
+	tickets shellTickets
+
+	sampleMu     sync.Mutex
+	sampleN      int
+	prevCounters map[string]counters
+	guestRRD     *RRDSet
+
 	rrd       *RRD
 	collector *Collector
 	cancel    context.CancelFunc
@@ -61,7 +78,8 @@ type Module struct {
 }
 
 func NewModule() *Module {
-	return &Module{NopModule: server.NopModule{ModName: "host"}, FS: ProcFS{Root: "/"}, Run: execRunner, Env: HostEnv()}
+	return &Module{NopModule: server.NopModule{ModName: "host"}, FS: ProcFS{Root: "/"}, Run: execRunner, Env: HostEnv(),
+		LookupUser: user.Lookup, ShellArgv: defaultShellArgv, sleep: sleepCtx, prevCounters: map[string]counters{}, guestRRD: NewRRDSet()}
 }
 
 func (m *Module) Init(_ context.Context, d *server.Deps) error {
@@ -69,6 +87,7 @@ func (m *Module) Init(_ context.Context, d *server.Deps) error {
 	m.rrd = NewRRD()
 	if d.Config != nil {
 		m.rrd = LoadRRD(m.rrdPath())
+		m.guestRRD = LoadRRDSet(m.guestRRDPath())
 	}
 	disk := "/"
 	if d.Config != nil {
@@ -78,6 +97,7 @@ func (m *Module) Init(_ context.Context, d *server.Deps) error {
 		}
 	}
 	m.collector = NewCollector(m.FS, m.rrd, disk)
+	m.collector.OnSample = func(now time.Time) { m.SampleGuests(context.Background(), now) }
 	return nil
 }
 
@@ -88,10 +108,22 @@ func (m *Module) rrdPath() string {
 	return filepath.Join(m.deps.Config.StateFile("rrd"), "node-"+m.deps.Node+".json")
 }
 
+func (m *Module) guestRRDPath() string {
+	if m.deps == nil || m.deps.Config == nil {
+		return ""
+	}
+	return filepath.Join(m.deps.Config.StateFile("rrd"), "guests-"+m.deps.Node+".json")
+}
+
 func (m *Module) save() {
 	if p := m.rrdPath(); p != "" {
 		if err := m.rrd.Save(p); err != nil {
 			server.Logger(m.deps).Warn("saving stats", "err", err)
+		}
+	}
+	if p := m.guestRRDPath(); p != "" {
+		if err := m.guestRRD.Save(p); err != nil {
+			server.Logger(m.deps).Warn("saving guest stats", "err", err)
 		}
 	}
 }
@@ -129,6 +161,15 @@ func (m *Module) Routes(r server.Router) {
 	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/status", NodeLocal: true, Perm: audit(auth.SysPowerMgmt), Summary: "reboot or shut down the node", Handler: m.power})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/prereqs", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "host prerequisite checks", Handler: m.prereqs})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/rrddata", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "node statistics", Handler: m.rrddata})
+	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/startall", NodeLocal: true, Perm: audit(auth.SysPowerMgmt), Summary: "start guests in startup order (onboot)", Handler: m.startAllHandler})
+	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/stopall", NodeLocal: true, Perm: audit(auth.SysPowerMgmt), Summary: "shut down all guests in reverse startup order", Handler: m.stopAllHandler})
+	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/termproxy", NodeLocal: true, Perm: audit(auth.SysConsole), Summary: "host shell ticket", Handler: m.shellTicket})
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/termproxy/ws", NodeLocal: true, Raw: true, Summary: "host shell WebSocket (one-time ticket)", Handler: m.shellWS})
+	vm := func(p auth.Priv) server.Perm { return server.Perm{Path: "/vms/{vmid}", Privs: []auth.Priv{p}} }
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/qemu/{vmid}/rrddata", NodeLocal: true, Perm: vm(auth.VMAudit), Summary: "VM statistics", Handler: m.guestRRDData(api.GuestQEMU)})
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/lxc/{vmid}/rrddata", NodeLocal: true, Perm: vm(auth.VMAudit), Summary: "container statistics", Handler: m.guestRRDData(api.GuestLXC)})
+	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/storage/{storage}/rrddata", NodeLocal: true,
+		Perm: server.Perm{Path: "/storage/{storage}", Privs: []auth.Priv{auth.DatastoreAudit}}, Summary: "storage statistics", Handler: m.storageRRDData})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/services", NodeLocal: true, Perm: audit(auth.SysAudit), Summary: "state of relevant units", Handler: m.services})
 	r.Add(server.Route{Method: "POST", Pattern: "/nodes/{node}/services/{service}/{action}", NodeLocal: true, Perm: audit(auth.SysModify), Summary: "start/stop/restart/reload an allow-listed unit", Handler: m.serviceAction})
 	r.Add(server.Route{Method: "GET", Pattern: "/nodes/{node}/journal", NodeLocal: true, Perm: audit(auth.SysSyslog), Summary: "journal lines", Handler: m.journal})

@@ -32,30 +32,9 @@ const OTHER: Record<string, RegExp> = {
 // forwarded API on the cluster peer port.
 const NOT_IN_UI = new Set(["post /cluster/recover", "post /nodes/{node}/qemu/{vmid}/monitor", "get /api/v1/{path}"]);
 
-// Operations added by backend work packages after the UI was written
-// (integration of 2026-11-26). Each needs a view; remove the entry when
-// the UI calls it. Pools (WP-auth), firewall groups/ipsets/ruleset (WP-net).
-const UI_TODO = new Set([
-  "get /pools",
-  "post /pools",
-  "get /pools/{poolid}",
-  "put /pools/{poolid}",
-  "delete /pools/{poolid}",
-  "get /cluster/firewall/groups",
-  "post /cluster/firewall/groups",
-  "get /cluster/firewall/groups/{group}",
-  "post /cluster/firewall/groups/{group}",
-  "delete /cluster/firewall/groups/{group}",
-  "put /cluster/firewall/groups/{group}/{pos}",
-  "delete /cluster/firewall/groups/{group}/{pos}",
-  "get /cluster/firewall/ipset",
-  "post /cluster/firewall/ipset",
-  "get /cluster/firewall/ipset/{name}",
-  "post /cluster/firewall/ipset/{name}",
-  "delete /cluster/firewall/ipset/{name}",
-  "delete /cluster/firewall/ipset/{name}/{cidr}",
-  "get /nodes/{node}/firewall/ruleset",
-]);
+// Operations added by backend work packages that the UI does not cover yet.
+// Each needs a view; remove the entry when the UI calls it.
+const UI_TODO = new Set<string>([]);
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

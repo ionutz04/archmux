@@ -160,3 +160,111 @@ func LoadRRD(path string) *RRD {
 	}
 	return r
 }
+
+// RRDSet holds one RRD per object (guests "qemu/100", "lxc/101", storages
+// "storage/local"), saved to one file.
+type RRDSet struct {
+	mu sync.Mutex
+	m  map[string]*RRD
+}
+
+func NewRRDSet() *RRDSet { return &RRDSet{m: map[string]*RRD{}} }
+
+// Add records a sample for key at t.
+func (s *RRDSet) Add(key string, t time.Time, v map[string]float64) {
+	s.mu.Lock()
+	r := s.m[key]
+	if r == nil {
+		r = NewRRD()
+		s.m[key] = r
+	}
+	s.mu.Unlock()
+	r.Add(t, v)
+}
+
+// Has reports whether key has an archive.
+func (s *RRDSet) Has(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m[key] != nil
+}
+
+// Series is RRD.Series for key; an unknown key gives an empty series.
+func (s *RRDSet) Series(key, timeframe string, now time.Time) ([]map[string]any, bool) {
+	s.mu.Lock()
+	r := s.m[key]
+	s.mu.Unlock()
+	if r == nil {
+		if _, ok := Timeframes[timeframe]; !ok {
+			return nil, false
+		}
+		return []map[string]any{}, true
+	}
+	return r.Series(timeframe, now)
+}
+
+// Prune drops archives of keys not in keep whose newest point is older
+// than maxAge (deleted guests and storages).
+func (s *RRDSet) Prune(keep map[string]bool, now time.Time, maxAge time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, r := range s.m {
+		if keep[k] {
+			continue
+		}
+		var newest int64
+		r.mu.Lock()
+		if tr := r.Tiers[0]; len(tr.Points) > 0 {
+			newest = tr.Points[len(tr.Points)-1].T
+		}
+		r.mu.Unlock()
+		if now.Sub(time.Unix(newest, 0)) > maxAge {
+			delete(s.m, k)
+		}
+	}
+}
+
+func (s *RRDSet) Save(path string) error {
+	s.mu.Lock()
+	b, err := json.Marshal(s.m)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// LoadRRDSet reads a file written by Save (empty set on any problem).
+func LoadRRDSet(path string) *RRDSet {
+	s := NewRRDSet()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return s
+	}
+	var saved map[string]*RRD
+	if json.Unmarshal(b, &saved) != nil {
+		return s
+	}
+	for k, sr := range saved {
+		if sr == nil {
+			continue
+		}
+		r := NewRRD()
+		for i, t := range r.Tiers {
+			for _, st := range sr.Tiers {
+				if st.Step == t.Step && st.Size == t.Size && len(st.Points) <= st.Size {
+					r.Tiers[i].Points = st.Points
+				}
+			}
+		}
+		s.m[k] = r
+	}
+	return s
+}

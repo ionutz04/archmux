@@ -19,6 +19,9 @@ type Collector struct {
 	prev  sample
 	last  map[string]float64
 	hasPv bool
+	// OnSample, if set, runs after every node sample (guest and storage
+	// sampling shares the 10 s tick).
+	OnSample func(now time.Time)
 }
 
 type sample struct {
@@ -93,7 +96,7 @@ func (c *Collector) Last() map[string]float64 {
 
 // Run samples until ctx is done; save is called every saveEvery.
 func (c *Collector) Run(ctx context.Context, save func(), saveEvery time.Duration) {
-	c.Sample(time.Now())
+	c.tick(time.Now())
 	t := time.NewTicker(SampleInterval)
 	defer t.Stop()
 	lastSave := time.Now()
@@ -102,11 +105,18 @@ func (c *Collector) Run(ctx context.Context, save func(), saveEvery time.Duratio
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			c.Sample(now)
+			c.tick(now)
 			if save != nil && now.Sub(lastSave) >= saveEvery {
 				save()
 				lastSave = now
 			}
 		}
+	}
+}
+
+func (c *Collector) tick(now time.Time) {
+	c.Sample(now)
+	if c.OnSample != nil {
+		c.OnSample(now)
 	}
 }

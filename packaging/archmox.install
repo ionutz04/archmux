@@ -8,7 +8,7 @@ post_install() {
 ==> archmox installed. Nothing was started or enabled automatically.
     1. Review /etc/archmox/archmox.yaml (annotated: /usr/share/archmox/archmox.yaml.example)
     2. systemctl enable --now archmoxd archmox-proxy
-       (archmox-guests: only once guests are adopted and startall/stopall exist)
+       (optional: archmox-guests starts/stops archmox-created guests; adopted ones stay with libvirt)
     3. archmox version ; archmox adopt scan      # read-only: what libvirt objects exist
     4. Optional, changes Tailscale serve state (ONLY the archmox port, default 8006):
          systemctl enable --now archmox-serve

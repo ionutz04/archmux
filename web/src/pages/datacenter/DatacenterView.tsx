@@ -10,6 +10,9 @@ import {
   IconFileCode,
   IconFlame,
   IconKey,
+  IconListDetails,
+  IconPackages,
+  IconStack2,
   IconList,
   IconLock,
   IconSettings,
@@ -36,6 +39,9 @@ const ACL = lazy(() => import("../access/ACL"));
 const Tokens = lazy(() => import("../access/Tokens"));
 const Realms = lazy(() => import("../access/Realms"));
 const FirewallPanel = lazy(() => import("../firewall/FirewallPanel"));
+const SecurityGroups = lazy(() => import("../firewall/SecurityGroups"));
+const IPSets = lazy(() => import("../firewall/IPSets"));
+const Pools = lazy(() => import("../access/Pools"));
 
 const ic = { size: 16 };
 
@@ -73,8 +79,11 @@ export default function DatacenterView() {
         { value: "roles", label: "Roles", icon: <IconShieldLock {...ic} />, render: () => <Roles /> },
         { value: "acl", label: "ACL", icon: <IconLock {...ic} />, render: () => <ACL /> },
         { value: "tokens", label: "API tokens", icon: <IconKey {...ic} />, render: () => <Tokens /> },
+        { value: "pools", label: "Pools", icon: <IconPackages {...ic} />, render: () => <Pools /> },
         { value: "realms", label: "Realms", icon: <IconWorld {...ic} />, render: () => <Realms /> },
         { value: "firewall", label: "Firewall", icon: <IconFlame {...ic} />, render: () => <FirewallPanel scope={{ kind: "cluster" }} />, section: "Firewall" },
+        { value: "fwgroups", label: "Security groups", icon: <IconStack2 {...ic} />, render: () => <SecurityGroups /> },
+        { value: "ipsets", label: "IP sets", icon: <IconListDetails {...ic} />, render: () => <IPSets /> },
       ]}
     />
   );

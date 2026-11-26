@@ -235,6 +235,7 @@ func buildServer(ctx context.Context, cfg *config.Config, st store.Store, log *s
 	vmMod := vm.NewModule(storageMod.Manager(), networkMod.Resolver(), clusterMod.Service())
 	ctMod := ct.NewModule(storageMod.Manager(), networkMod.Resolver(), clusterMod.Service())
 	adoptMod := adopt.NewModule(vmMod.Driver(), storageMod.Manager(), networkMod.Resolver(), clusterMod.Service())
+	hostMod.SetGuests(vmMod.Driver(), ctMod.Driver(), storageMod.Local())
 	backupMod := backup.NewModule(vmMod.Driver(), ctMod.Driver(), storageMod.Manager())
 
 	deps := &server.Deps{

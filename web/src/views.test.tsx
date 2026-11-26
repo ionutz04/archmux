@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
+// Pools, firewall security groups, IP sets and the compiled ruleset view.
+import { screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { recordRequests, renderApp } from "./test/utils";
+
+let rec: ReturnType<typeof recordRequests>;
+afterEach(() => rec?.stop());
+
+describe("pools", () => {
+  it("creates a pool, adds a guest and removes it again", async () => {
+    rec = recordRequests();
+    const { user } = renderApp("/datacenter/pools");
+    const row = await screen.findByTestId("pool-lab");
+    expect(within(row).getByText("lab guests")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    let dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Name/), "amxtest");
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+    await screen.findByTestId("pool-amxtest");
+    expect(rec.find("POST", "/api/v1/pools")[0].body).toMatchObject({ poolid: "amxtest" });
+
+    await user.click(within(screen.getByTestId("pool-amxtest")).getByRole("button", { name: "Edit" }));
+    dialog = await screen.findByRole("dialog");
+    await user.type(await within(dialog).findByLabelText("Add VMID"), "9000");
+    await user.click(within(dialog).getAllByRole("button", { name: "Add" })[0]);
+    await within(dialog).findByRole("button", { name: "Remove 9000" });
+    expect(rec.find("PUT", "/api/v1/pools/amxtest")[0].body).toEqual({ vms: [9000] });
+    await user.click(within(dialog).getByRole("button", { name: "Remove 9000" }));
+    await waitFor(() => expect(rec.find("PUT", "/api/v1/pools/amxtest")).toHaveLength(2));
+    expect(rec.find("PUT", "/api/v1/pools/amxtest")[1].body).toEqual({ vms: [9000], delete: true });
+  });
+});
+
+describe("firewall security groups and IP sets", () => {
+  it("lists a group's rules and adds a rule", async () => {
+    rec = recordRequests();
+    const { user } = renderApp("/datacenter/fwgroups");
+    const row = await screen.findByTestId("fwgroup-webserver");
+    await user.click(within(row).getByRole("button", { name: "Rules" }));
+    await screen.findByText("Rules of webserver");
+    expect(await screen.findByText("HTTPS")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Comment"), "ssh from lan");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(rec.find("POST", "/api/v1/cluster/firewall/groups/webserver")).toHaveLength(1));
+    expect(rec.find("POST", "/api/v1/cluster/firewall/groups/webserver")[0].body).toMatchObject({ type: "in", action: "ACCEPT", comment: "ssh from lan" });
+  });
+
+  it("adds and removes an IP set entry with an encoded CIDR", async () => {
+    rec = recordRequests();
+    const { user } = renderApp("/datacenter/ipsets");
+    const row = await screen.findByTestId("ipset-management");
+    await user.click(within(row).getByRole("button", { name: "Entries" }));
+    await user.type(await screen.findByLabelText(/Address or CIDR/), "10.9.0.0/16");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("10.9.0.0/16");
+    expect(rec.find("POST", "/api/v1/cluster/firewall/ipset/management")[0].body).toEqual({ cidr: "10.9.0.0/16" });
+    const tr = screen.getByText("10.9.0.0/16").closest("tr")!;
+    await user.click(within(tr).getByRole("button", { name: "Remove" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(screen.queryByText("10.9.0.0/16")).not.toBeInTheDocument());
+    expect(rec.find("DELETE", "/api/v1/cluster/firewall/ipset/management/10.9.0.0/16")).toHaveLength(1);
+  });
+
+  it("shows the compiled ruleset of a node", async () => {
+    const { user } = renderApp("/node/omarchyhq/firewall");
+    await user.click(await screen.findByRole("tab", { name: "Ruleset" }));
+    expect(await screen.findByTestId("fw-ruleset")).toHaveTextContent("table inet archmox");
+  });
+});

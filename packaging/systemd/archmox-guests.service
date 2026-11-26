@@ -8,6 +8,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/archmox node startall --onboot
 ExecStop=/usr/bin/archmox node stopall
+TimeoutStartSec=30min
 TimeoutStopSec=30min
 
 [Install]

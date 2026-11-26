@@ -65,6 +65,11 @@ export type NetworkApply = S["NetworkApply"];
 
 export type FirewallRule = S["FirewallRule"];
 export type FirewallOptions = S["FirewallOptions"];
+export type FirewallGroup = S["FirewallGroup"];
+export type FirewallIPSet = S["FirewallIPSet"];
+export type IPSetEntry = S["IPSetEntry"];
+export type FirewallRuleset = S["FirewallRuleset"];
+export type Pool = S["Pool"];
 
 export type AdoptCandidate = S["AdoptCandidate"];
 export type AdoptRequest = S["AdoptRequest"];

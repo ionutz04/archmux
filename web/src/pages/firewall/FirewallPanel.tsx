@@ -23,7 +23,7 @@ import {
 import { IconArrowDown, IconArrowUp, IconInfoCircle, IconPlus } from "@tabler/icons-react";
 import { $api } from "../../api/client";
 import type { FirewallOptions, FirewallRule, GuestType } from "../../api/types";
-import { ConfirmButton, EmptyRow, Panel } from "../../components/common";
+import { ConfirmButton, EmptyRow, Panel, QueryState } from "../../components/common";
 import { useActionCallbacks } from "../../lib/query";
 
 export type FirewallScope = { kind: "cluster" } | { kind: "node"; node: string } | { kind: "guest"; node: string; guesttype: GuestType; vmid: number };
@@ -83,6 +83,7 @@ function NodeFW({ node }: { node: string }) {
     <FirewallView
       title={`Node firewall: ${node}`}
       log={<FirewallLog node={node} />}
+      ruleset={<FirewallRuleset node={node} />}
       ops={{
         options: options.data,
         rules: rules.data,
@@ -122,6 +123,34 @@ function GuestFW({ node, guesttype, vmid }: { node: string; guesttype: GuestType
   );
 }
 
+function FirewallRuleset({ node }: { node: string }) {
+  const rs = $api.useQuery("get", "/nodes/{node}/firewall/ruleset", { params: { path: { node } } });
+  return (
+    <QueryState q={rs}>
+      {() => (
+        <Stack gap="xs">
+          <Group gap="xs">
+            <Badge color={rs.data?.enabled ? "teal" : "gray"} variant="light">
+              {rs.data?.enabled ? "enabled" : "disabled"}
+            </Badge>
+            <Badge color={rs.data?.loaded ? "teal" : "gray"} variant="light">
+              {rs.data?.loaded ? "loaded in nftables" : "not loaded"}
+            </Badge>
+            <Text size="xs" c="dimmed">
+              Compiled nftables script for this node (read-only).
+            </Text>
+          </Group>
+          <ScrollArea h={420}>
+            <pre className="mono" data-testid="fw-ruleset" style={{ margin: 0 }}>
+              {rs.data?.script || "Nothing compiled: the firewall is disabled."}
+            </pre>
+          </ScrollArea>
+        </Stack>
+      )}
+    </QueryState>
+  );
+}
+
 function FirewallLog({ node }: { node: string }) {
   const log = $api.useQuery("get", "/nodes/{node}/firewall/log", { params: { path: { node }, query: { limit: 500 } } }, { refetchInterval: 10_000 });
   return (
@@ -133,7 +162,7 @@ function FirewallLog({ node }: { node: string }) {
   );
 }
 
-function FirewallView({ title, ops, log, note }: { title: string; ops: Ops; log?: React.ReactNode; note?: string }) {
+function FirewallView({ title, ops, log, ruleset, note }: { title: string; ops: Ops; log?: React.ReactNode; ruleset?: React.ReactNode; note?: string }) {
   const [edit, setEdit] = useState<FirewallRule | "new" | null>(null);
   const rules = ops.rules ?? [];
   return (
@@ -149,6 +178,7 @@ function FirewallView({ title, ops, log, note }: { title: string; ops: Ops; log?
         <Tabs.List>
           <Tabs.Tab value="rules">Rules</Tabs.Tab>
           <Tabs.Tab value="options">Options</Tabs.Tab>
+          {ruleset && <Tabs.Tab value="ruleset">Ruleset</Tabs.Tab>}
           {log && <Tabs.Tab value="log">Log</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="rules" pt="xs">
@@ -220,6 +250,11 @@ function FirewallView({ title, ops, log, note }: { title: string; ops: Ops; log?
         <Tabs.Panel value="options" pt="xs">
           {ops.options && <OptionsForm key={ops.options.digest} initial={ops.options} onSave={ops.saveOptions} />}
         </Tabs.Panel>
+        {ruleset && (
+          <Tabs.Panel value="ruleset" pt="xs">
+            {ruleset}
+          </Tabs.Panel>
+        )}
         {log && (
           <Tabs.Panel value="log" pt="xs">
             {log}
@@ -256,9 +291,10 @@ function OptionsForm({ initial, onSave }: { initial: FirewallOptions; onSave: (o
   );
 }
 
-function RuleDialog({ rule, onClose, onSave }: { rule?: FirewallRule; onClose: () => void; onSave: (r: FirewallRule) => void }) {
+export function RuleDialog({ rule, onClose, onSave, noGroups }: { rule?: FirewallRule; onClose: () => void; onSave: (r: FirewallRule) => void; noGroups?: boolean }) {
   const [v, setV] = useState<FirewallRule>(rule ?? { type: "in", action: "ACCEPT", enable: true });
   const macros = $api.useQuery("get", "/cluster/firewall/macros", {}, { staleTime: Infinity });
+  const groups = $api.useQuery("get", "/cluster/firewall/groups", {}, { enabled: !noGroups });
   const set = (k: keyof FirewallRule) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.currentTarget.value || undefined });
   return (
     <Modal opened onClose={onClose} title={rule ? `Edit rule #${rule.pos}` : "Add rule"} size="lg">
@@ -271,8 +307,17 @@ function RuleDialog({ rule, onClose, onSave }: { rule?: FirewallRule; onClose: (
       >
         <Stack>
           <SimpleGrid cols={2}>
-            <Select label="Direction" data={["in", "out", "group"]} value={v.type} onChange={(x) => setV({ ...v, type: (x ?? "in") as FirewallRule["type"] })} />
-            <Select label="Action" data={["ACCEPT", "DROP", "REJECT"]} value={v.action} onChange={(x) => setV({ ...v, action: x ?? "ACCEPT" })} />
+            <Select
+              label="Direction"
+              data={noGroups ? ["in", "out"] : ["in", "out", "group"]}
+              value={v.type}
+              onChange={(x) => setV({ ...v, type: (x ?? "in") as FirewallRule["type"], action: x === "group" ? (groups.data?.[0]?.group ?? "") : v.type === "group" ? "ACCEPT" : v.action })}
+            />
+            {v.type === "group" ? (
+              <Select label="Security group" required searchable data={(groups.data ?? []).map((g) => g.group)} value={v.action || null} onChange={(x) => setV({ ...v, action: x ?? "" })} />
+            ) : (
+              <Select label="Action" data={["ACCEPT", "DROP", "REJECT"]} value={v.action} onChange={(x) => setV({ ...v, action: x ?? "ACCEPT" })} />
+            )}
             <Select
               label="Macro"
               clearable

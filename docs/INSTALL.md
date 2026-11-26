@@ -44,12 +44,13 @@ The exact, verified sequence for omarchyhq (install, start, verification, tailne
 sudo $EDITOR /etc/archmox/archmox.yaml      # optional; an empty file = defaults
 sudo archmoxd check                         # validates the config
 sudo systemctl enable --now archmoxd archmox-proxy
-# archmox-guests (onboot start/stop) only after adoption, once `archmox node startall|stopall` exist
+# Optional: start/stop archmox-created guests with the host (onboot, startup order)
+# sudo systemctl enable --now archmox-guests
 sudo archmox version                        # root talks to /run/archmox/archmoxd.sock
 sudo archmox adopt scan                     # read-only: lists libvirt VMs/networks that can be adopted
 ```
 
-For CLI use without root, add yourself to the `archmox` group (daemon socket is `0660 root:archmox`; access is still limited by ACLs). Restarting `archmoxd` never touches running guests (`KillMode=process`; QEMU belongs to libvirt, containers to `archmox-ct@` units). `archmox-guests` is a oneshot with `RemainAfterExit`: stopping it (or shutting down) runs `archmox node stopall`, so never stop it to "restart" something.
+For CLI use without root, add yourself to the `archmox` group (daemon socket is `0660 root:archmox`; access is still limited by ACLs). Restarting `archmoxd` never touches running guests (`KillMode=process`; QEMU belongs to libvirt, containers to `archmox-ct@` units). `archmox-guests` is a oneshot with `RemainAfterExit`: it runs `archmox node startall --onboot` at boot (guests with `onboot`, ordered by `startup.order`, waiting `startup.up` seconds after each) and `archmox node stopall` when stopped or at shutdown (reverse order, each guest gets `startup.down`, default 180 s, then is forced off), so never stop it to "restart" something. Adopted guests (such as `ubuntu2204`) are never started or stopped by it: libvirt autostart and `libvirt-guests` keep that job, as decided in `docs/DECISIONS.md`. Enabling `archmox-guests` is therefore safe on a host whose only guests are adopted.
 
 ## 4. Publishing the UI on the tailnet (`archmox-serve`)
 

@@ -109,6 +109,32 @@ func nodeCmd(a *App) *cobra.Command {
 	rrd.Flags().StringVar(&timeframe, "timeframe", "hour", "hour, day, week, month or year")
 	cmd.AddCommand(rrd)
 
+	var onboot bool
+	var vms []int
+	startall := &cobra.Command{Use: "startall", Short: "start guests in startup order (task); --onboot honours the onboot flag", Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			n, err := target(c)
+			if err != nil {
+				return err
+			}
+			body := map[string]any{"onboot": onboot}
+			if len(vms) > 0 {
+				body["vms"] = vms
+			}
+			return a.RunTask(c.Context(), "POST", "/nodes/"+n+"/startall", body)
+		}}
+	startall.Flags().BoolVar(&onboot, "onboot", true, "only guests with onboot set (--onboot=false: every guest)")
+	startall.Flags().IntSliceVar(&vms, "vms", nil, "start exactly these VMIDs")
+	cmd.AddCommand(startall)
+	cmd.AddCommand(&cobra.Command{Use: "stopall", Short: "shut down all running guests in reverse startup order (task)", Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			n, err := target(c)
+			if err != nil {
+				return err
+			}
+			return a.RunTask(c.Context(), "POST", "/nodes/"+n+"/stopall", nil)
+		}})
+
 	cmd.AddCommand(&cobra.Command{Use: "set-timezone <zone>", Short: "set the time zone", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		n, err := target(c)
 		if err != nil {
