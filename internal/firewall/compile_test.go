@@ -103,9 +103,15 @@ func TestCompileEmptyDisabledGuests(t *testing.T) {
 }
 
 func TestAntiLockout(t *testing.T) {
-	_, err := Compile(Input{Table: "archmox"})
+	on := ClusterDoc{Options: api.FirewallOptions{Enable: true}}
+	_, err := Compile(Input{Table: "archmox", Cluster: on})
 	if !api.IsCode(err, api.CodeValidation) || !strings.Contains(err.(*api.Error).Fields["management_cidrs"], "anti-lockout") {
 		t.Fatalf("want anti-lockout refusal, got %v", err)
+	}
+	// While the datacenter firewall is off nothing is loaded: rules may be
+	// edited without management CIDRs (found live: every edit was refused).
+	if _, err := Compile(Input{Table: "archmox"}); err != nil {
+		t.Fatalf("firewall off: %v", err)
 	}
 	// ACCEPT input policy needs no management CIDRs
 	in := Input{Table: "archmox", Cluster: ClusterDoc{Options: api.FirewallOptions{PolicyIn: "ACCEPT"}}}

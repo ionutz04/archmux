@@ -283,3 +283,25 @@ func TestLogNoEntriesIsEmptyNotError(t *testing.T) {
 		t.Fatalf("lines = %q, want none", lines)
 	}
 }
+
+func TestRulesEditableWhileOffWithoutManagementCIDRs(t *testing.T) {
+	st := store.NewMemory()
+	on := true // config allows the firewall; the datacenter switch stays off
+	m := NewModuleWith(Options{Table: "archmox_test", Runner: &fakeNft{}, Enabled: &on})
+	acc := access.NewModule()
+	srv := server.New(&server.Deps{Node: "n1", Store: st, RBAC: acc}, acc, m)
+	if err := srv.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e := &fwEnv{t: t, srv: srv, m: m, st: st}
+	if c := e.call("POST", "/cluster/firewall/rules", api.FirewallRule{Type: "in", Action: "ACCEPT", Proto: "tcp", DPort: "65001"}, nil); c >= 300 {
+		t.Fatalf("add rule while off: %d", c)
+	}
+	if c := e.call("POST", "/cluster/firewall/ipset", map[string]any{"name": "amxtestset"}, nil); c >= 300 {
+		t.Fatalf("create ipset while off: %d", c)
+	}
+	// Switching the firewall on with DROP and no management CIDRs is refused.
+	if c := e.call("PUT", "/cluster/firewall/options", api.FirewallOptions{Enable: true}, nil); c != 422 {
+		t.Fatalf("enable without management CIDRs: %d, want 422", c)
+	}
+}

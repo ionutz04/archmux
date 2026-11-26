@@ -183,8 +183,12 @@ func (c *compiler) validate() error {
 			f["guest_bridges"] = "invalid bridge name " + br
 		}
 	}
-	// Anti-lockout: a restrictive input policy needs management CIDRs.
-	if in, _ := c.nodePolicies(); in != "ACCEPT" && c.nodeEnabled() && v4+v6 == 0 {
+	// Anti-lockout: a restrictive input policy needs management CIDRs, but
+	// only once the datacenter firewall is on (or being switched on). While
+	// it is off nothing is loaded, and refusing every rule, IP set or group
+	// edit (even disabling a guest firewall) made the rules API unusable on
+	// a host without management_cidrs (found live).
+	if in, _ := c.nodePolicies(); in != "ACCEPT" && c.in.Cluster.Options.Enable && c.nodeEnabled() && v4+v6 == 0 {
 		f["management_cidrs"] = "anti-lockout: an input policy of " + in + " needs firewall.management_cidrs (SSH 22, 8006, 8007 stay reachable from them)"
 	}
 	if len(f) > 0 {
