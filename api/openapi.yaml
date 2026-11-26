@@ -976,6 +976,11 @@ paths:
     get:
       tags: [qemu]
       operationId: vmSerialWS
+      summary: |
+        Serial console WebSocket (termproxy protocol, as used by xterm.js front ends):
+        the server sends the text frame "OK" once attached, then raw output as binary frames;
+        the client sends text frames "0:<len>:<data>" (input), "1:<cols>:<rows>" (resize, ignored
+        for a serial line) and "2" (keepalive). The ticket from `termproxy` is passed as `vncticket`.
       x-archmox-perm: { note: "one-time ticket" }
       x-archmox-owner: WP-vm
       x-milestone: M3
@@ -1021,6 +1026,17 @@ paths:
       x-archmox-owner: WP-vm
       x-milestone: M2
       responses: { "204": { description: lock cleared } }
+  /nodes/{node}/qemu/{vmid}/monitor:
+    parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" } ]
+    post:
+      tags: [qemu]
+      operationId: vmMonitor
+      summary: "Read-only QMP side channel (ARCHITECTURE §5.3); qm monitor equivalent with hmp=true (info ... only)."
+      x-archmox-perm: { root: true }
+      x-archmox-owner: WP-vm
+      x-milestone: M5
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [command], properties: { command: { type: string, examples: [query-status, "info balloon"] }, arguments: { type: object }, hmp: { type: boolean } } } } } }
+      responses: { "200": { description: "QMP return value, or an object with the HMP text under output", content: { application/json: { schema: { type: object } } } }, "403": { $ref: "#/components/responses/Error" } }
   /nodes/{node}/qemu/{vmid}/rrddata:
     parameters: [ { $ref: "#/components/parameters/node" }, { $ref: "#/components/parameters/vmid" }, { $ref: "#/components/parameters/timeframe" } ]
     get:

@@ -257,16 +257,6 @@ func diffTopLevel(a, b *Node) []string {
 	return out
 }
 
-func sortStrings(s []string) {
-	for i := range s {
-		for j := i + 1; j < len(s); j++ {
-			if s[j] < s[i] {
-				s[i], s[j] = s[j], s[i]
-			}
-		}
-	}
-}
-
 // TestRenderFresh: a new guest renders to XML that parses back to the same config.
 func TestRenderFresh(t *testing.T) {
 	cfg := &api.VMConfig{
