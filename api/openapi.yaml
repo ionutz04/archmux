@@ -2245,6 +2245,7 @@ components:
         log: { type: string, enum: [nolog, emerg, alert, crit, err, warning, notice, info, debug] }
         comment: { type: string }
         enable: { type: boolean }
+        moveto: { type: integer, minimum: 0, writeOnly: true, description: "PUT rules/{pos} only: move the rule to this position" }
     FirewallOptions:
       type: object
       properties:
@@ -2311,6 +2312,18 @@ components:
         quorate: { type: boolean }
         leader: { type: string }
         nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" } }
+        policy: { $ref: "#/components/schemas/ClusterPolicy" }
+    ClusterPolicy:
+      type: object
+      readOnly: true
+      description: "Join/discovery policy from the config file (cluster.*); read-only over the API."
+      properties:
+        auto_accept: { type: string, description: 'cluster.auto_accept: "none" | "all" | comma-separated tags' }
+        accept_invitations: { type: string, description: "cluster.join.accept_invitations: fresh | always | never | cluster:<ids>" }
+        discovery_enabled: { type: boolean }
+        discovery_tags: { type: array, items: { type: string } }
+        discovery_interval: { type: string, examples: ["30s"] }
+        max_voters: { type: integer }
     PendingNode:
       type: object
       properties:

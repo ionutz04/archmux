@@ -2,6 +2,9 @@ module archmox.dev/archmox
 
 go 1.26.0
 
+// npm packages may ship Go sources (e.g. flatted); keep them out of ./...
+ignore ./web/node_modules
+
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/coreos/go-systemd/v22 v22.7.0
