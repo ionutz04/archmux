@@ -17,9 +17,12 @@ import (
 	"archmox.dev/archmox/internal/tasks"
 )
 
+// lockDestroy is held while a CT is being destroyed.
+const lockDestroy = "destroy"
+
 // powerBlockingLocks are locks during which power operations are refused.
 var powerBlockingLocks = map[string]bool{
-	api.LockCreate: true, api.LockRollback: true, api.LockMigrate: true, api.LockAdopt: true, api.LockClone: true,
+	api.LockCreate: true, api.LockRollback: true, api.LockMigrate: true, api.LockAdopt: true, api.LockClone: true, lockDestroy: true,
 }
 
 func checkPowerLock(c api.CTConfig) error {
@@ -265,7 +268,7 @@ func (m *Module) deleteCT(r *server.Request) (any, error) {
 	if st := m.status(r.Context(), c); st.Status != api.StatusStopped && !force {
 		return nil, api.Conflict("CT %d is %s; stop it first or use force=1", vmid, st.Status)
 	}
-	upid, err := m.deps.Tasks.Start(r.Context(), tasks.Spec{Type: "vzdestroy", User: r.Principal.ID(), VMID: vmid, Lock: "destroy"},
+	upid, err := m.deps.Tasks.Start(r.Context(), tasks.Spec{Type: "vzdestroy", User: r.Principal.ID(), VMID: vmid, Lock: lockDestroy},
 		func(ctx context.Context, log tasks.Logger) error { return m.destroy(ctx, vmid, log) })
 	if err != nil {
 		return nil, err
