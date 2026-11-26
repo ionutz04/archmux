@@ -3,31 +3,42 @@
 # Copyright (C) archmox contributors
 #
 # An unprivileged LXC container from a template. Needs the lxc and lxcfs
-# packages (installed as dependencies of the archmox package).
+# packages (installed as dependencies of the archmox package). Names are
+# variables (override with -e @file, see ansible/tests/e2e/throwaway.yml).
 - name: Containers
   hosts: archmox_primary
   become: true
+  vars:
+    ct_storage: local
+    ct_network: default
+    ct_template_file: debian-13-default_amd64.tar.xz
+    ct_template_url: https://images.linuxcontainers.org/images/debian/trixie/amd64/default/current/rootfs.tar.xz
+    ct_rootfs_gb: 8
+    cts:
+      - {vmid: 301, hostname: ct01}
   tasks:
     - name: Fetch the Debian template once
       archmox.platform.archmox_volume:
-        storage: local
+        storage: "{{ ct_storage }}"
         content: vztmpl
-        filename: debian-13-default_amd64.tar.xz
-        url: https://images.linuxcontainers.org/images/debian/trixie/amd64/default/current/rootfs.tar.xz
+        filename: "{{ ct_template_file }}"
+        url: "{{ ct_template_url }}"
 
-    - name: Container ct01
+    - name: Containers
       archmox.platform.archmox_ct:
-        vmid: 301
+        vmid: "{{ item.vmid }}"
         state: started
-        ostemplate: local:vztmpl/debian-13-default_amd64.tar.xz
+        ostemplate: "{{ ct_storage }}:vztmpl/{{ ct_template_file }}"
         ssh_public_keys: "{{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
         config:
-          hostname: ct01
+          hostname: "{{ item.hostname }}"
           cores: 2
           memory: 1024
           swap: 512
-          rootfs: {volume: "local:8"}
+          rootfs: {volume: "{{ ct_storage }}:{{ ct_rootfs_gb }}"}
           nets:
-            net0: {name: eth0, network: default, ip: dhcp}
+            net0: {name: eth0, network: "{{ ct_network }}", ip: dhcp}
           features: {nesting: true}
           onboot: false
+      loop: "{{ cts }}"
+      loop_control: {label: "{{ item.hostname }}"}

@@ -1,0 +1,45 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Extra vars that point the example playbooks at throwaway objects only
+# (VMIDs 9000-9199, amxtest*/amxtbr* names, a storage under
+# /var/lib/archmox-test). Used by the live E2E run (docs/E2E-REPORT.md):
+#   ansible/run.sh -e @tests/e2e/throwaway.yml playbooks/storage-network.yml
+#   ansible/run.sh -e @tests/e2e/throwaway.yml playbooks/vms.yml
+#   ansible/run.sh -e @tests/e2e/throwaway.yml playbooks/containers.yml
+#   ansible/run.sh -e @tests/e2e/throwaway.yml playbooks/access.yml
+#   ansible/run.sh -e @tests/e2e/throwaway.yml tests/e2e/cleanup.yml
+storages:
+  - {storage: amxtest2, type: dir, path: /var/lib/archmox-test/e2e-ansible,
+     content: [images, rootdir, iso, vztmpl, backup, snippets, import]}
+networks:
+  - {id: amxtest3, type: libvirt, autostart: true,
+     libvirt: {forward: isolated, bridge: amxtbr3, cidr: 10.251.83.1/24, dhcp_range: [10.251.83.100, 10.251.83.200]}}
+  - {id: amxtbr4, type: bridge, autostart: true, method: static, cidr: 10.251.84.1/24, apply: true}
+
+vm_storage: amxtest2
+vm_network: amxtest3
+vm_user: amxtest
+vm_tags: [amxtest]
+image_file: debian-12-genericcloud-amd64.qcow2
+image_url: https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2
+image_checksum_url: https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS
+image_checksum_name: debian-12-genericcloud-amd64.qcow2
+image_checksum_algorithm: sha512
+vms:
+  - {vmid: 9010, name: amxtest-ans1}
+
+ct_storage: amxtest2
+ct_network: amxtest3
+ct_template_file: debian-bookworm-default_amd64.tar.xz
+ct_template_url: https://images.linuxcontainers.org/images/debian/bookworm/amd64/default/20261118_05:24/rootfs.tar.xz
+ct_rootfs_gb: 2
+cts:
+  - {vmid: 9110, hostname: amxtest-ansct1}
+
+operators_group: amxtestops
+operator_users: [amxtest-alice@local, amxtest-bob@local]
+operator_storage: amxtest2
+token_user: amxtest-alice@local
+token_id: amxtesttok

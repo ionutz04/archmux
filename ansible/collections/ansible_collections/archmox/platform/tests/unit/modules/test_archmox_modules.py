@@ -135,6 +135,13 @@ def test_volume_download_once(run_module, daemon):
     assert daemon.state.volumes == []
 
 
+def test_volume_absent_when_storage_is_gone(run_module):
+    # found live: the cleanup playbook's second run failed with
+    # "404 not_found: storage amxtest2 not found"
+    r = run_module(archmox_volume, storage="nosuchstore", content="iso", filename="x.iso", state="absent")
+    assert not r["changed"]
+
+
 def test_volume_missing_without_source_fails(run_module):
     r = run_module(archmox_volume, expect_fail=True, storage="local", content="iso", filename="x.iso")
     assert "url or src" in r["msg"]

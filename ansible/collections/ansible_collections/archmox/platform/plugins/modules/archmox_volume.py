@@ -115,7 +115,13 @@ def work(module, client):
     p = module.params
     node = p["node"] or client.local_node()
     base = "/nodes/%s/storage/%s" % (q(node), q(p["storage"]))
-    existing = find(client, node, p["storage"], p["content"], p["filename"])
+    try:
+        existing = find(client, node, p["storage"], p["content"], p["filename"])
+    except ArchmoxError as e:
+        # A volume on a storage that no longer exists is absent.
+        if p["state"] == "absent" and e.status == 404:
+            module.exit_json(changed=False)
+        raise
     if p["state"] == "absent":
         if existing and not module.check_mode:
             client.call("DELETE", "%s/content/%s" % (base, q(existing["volid"])))

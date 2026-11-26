@@ -179,6 +179,7 @@ Two VMs from a cloud image with cloud-init on the default NAT network (complete)
 - Add a new node (plug and play): `playbooks/add-node.yml -e new_node=node2` (installs, joins the tailnet with the tag if given a key, opens 8007, accepts the node, verifies membership).
 - Two VMs from a cloud image with cloud-init on the `default` NAT network: `playbooks/vms.yml` (`archmox_volume` content `import`, then `archmox_vm` with `import_from`, `cloudinit`, `nets.net0.network: default`).
 - Container: `playbooks/containers.yml`. Storage and networks: `playbooks/storage-network.yml`. Users, ACLs, tokens: `playbooks/access.yml`. Adoption: `playbooks/adopt.yml` (`--check` first).
+- Every name in `vms.yml`, `containers.yml`, `storage-network.yml` and `access.yml` is a play variable, so `-e @file` can point them elsewhere. `ansible/tests/e2e/throwaway.yml` points them at throwaway objects (VMIDs 9010/9110, `amxtest*`/`amxtbr*`) and `ansible/tests/e2e/cleanup.yml` removes them again; the live E2E run used exactly that (`docs/E2E-REPORT.md`). Never run the examples unmodified on omarchyhq: their defaults redefine the existing `local` and `libvirt-images` storages.
 
 ## 7. Verify and debug
 

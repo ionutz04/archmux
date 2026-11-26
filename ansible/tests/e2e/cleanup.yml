@@ -1,0 +1,40 @@
+---
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) archmox contributors
+#
+# Removes everything the example playbooks created with
+# tests/e2e/throwaway.yml (run with the same -e @tests/e2e/throwaway.yml).
+- name: Remove the throwaway E2E objects
+  hosts: archmox_primary
+  become: true
+  tasks:
+    - name: Containers
+      archmox.platform.archmox_ct: {vmid: "{{ item.vmid }}", state: absent, purge: true}
+      loop: "{{ cts }}"
+    - name: VMs
+      archmox.platform.archmox_vm: {vmid: "{{ item.vmid }}", state: absent, purge: true}
+      loop: "{{ vms }}"
+    - name: Token
+      archmox.platform.archmox_token: {userid: "{{ token_user }}", tokenid: "{{ token_id }}", state: absent}
+    - name: ACLs
+      archmox.platform.archmox_acl: {path: "{{ item }}", type: group, ugid: "{{ operators_group }}", roleid: "{{ 'VMUser' if item == '/vms' else 'DatastoreUser' }}", state: absent}
+      loop: ["/vms", "/storage/{{ operator_storage }}"]
+    - name: Users
+      archmox.platform.archmox_user: {userid: "{{ item }}", state: absent}
+      loop: "{{ operator_users }}"
+    - name: Group (there is no group module; use the CLI on the node)
+      ansible.builtin.command: archmox api delete /access/groups/{{ operators_group }}
+      register: grp
+      changed_when: grp.rc == 0
+      failed_when: grp.rc != 0 and 'not found' not in (grp.stderr + grp.stdout)
+    - name: Volumes on the throwaway storage
+      archmox.platform.archmox_volume: {storage: "{{ vm_storage }}", content: "{{ item.c }}", filename: "{{ item.f }}", state: absent}
+      loop:
+        - {c: import, f: "{{ image_file }}"}
+        - {c: vztmpl, f: "{{ ct_template_file }}"}
+    - name: Networks (the bridge removal is applied with auto-revert and confirmed)
+      archmox.platform.archmox_network: {id: "{{ item.id }}", state: absent, apply: "{{ item.type != 'libvirt' }}"}
+      loop: "{{ networks | reverse | list }}"
+    - name: Storages
+      archmox.platform.archmox_storage: {storage: "{{ item.storage }}", state: absent}
+      loop: "{{ storages }}"

@@ -3,13 +3,23 @@
 # Copyright (C) archmox contributors
 #
 # Two VMs from an Ubuntu cloud image with cloud-init on the default NAT
-# network. Idempotent: a second run changes nothing.
-#   ansible/run.sh -K --check --diff playbooks/vms.yml
+# network. Idempotent: a second run changes nothing. Every name below is a
+# variable, so -e @file can point the play at other objects (see
+# ansible/tests/e2e/throwaway.yml).
+#   ansible/run.sh --check --diff playbooks/vms.yml
 - name: Cloud-init VMs
   hosts: archmox_primary
   become: true
   vars:
+    vm_storage: local
+    vm_network: default
+    vm_user: ubuntu
+    vm_tags: [lab]
     image_file: noble.img
+    image_url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+    image_checksum_url: https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
+    image_checksum_name: noble-server-cloudimg-amd64.img
+    image_checksum_algorithm: sha256
     ssh_public_key: "{{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
     vms:
       - {vmid: 201, name: app01}
@@ -17,31 +27,32 @@
   tasks:
     - name: Download the cloud image once (skipped when the filename exists)
       archmox.platform.archmox_volume:
-        storage: local
+        storage: "{{ vm_storage }}"
         content: import
         filename: "{{ image_file }}"
-        url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-        checksum_url: https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
-        checksum_name: noble-server-cloudimg-amd64.img
+        url: "{{ image_url }}"
+        checksum_url: "{{ image_checksum_url }}"
+        checksum_name: "{{ image_checksum_name }}"
+        checksum_algorithm: "{{ image_checksum_algorithm }}"
 
     - name: Create and start the VMs
       archmox.platform.archmox_vm:
         vmid: "{{ item.vmid }}"
         state: started
-        import_from: "local:import/{{ image_file }}"
+        import_from: "{{ vm_storage }}:import/{{ image_file }}"
         config:
           name: "{{ item.name }}"
-          tags: [lab]
+          tags: "{{ vm_tags }}"
           cpu: {cores: 2, type: host}
           memory: {size: 2048}
           disks:
-            virtio0: {volume: "local:0", discard: true}
+            virtio0: {volume: "{{ vm_storage }}:0", discard: true}
           nets:
-            net0: {model: virtio, network: default}
+            net0: {model: virtio, network: "{{ vm_network }}"}
           agent: {enabled: true}
           boot: {onboot: false}
           cloudinit:
-            user: ubuntu
+            user: "{{ vm_user }}"
             sshkeys: ["{{ ssh_public_key }}"]
             ipconfig: {net0: {ip: dhcp}}
       loop: "{{ vms }}"

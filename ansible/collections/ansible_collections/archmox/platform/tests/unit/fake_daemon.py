@@ -407,6 +407,8 @@ def _del_storage(st, m, q, b):
 
 @route("GET", "/nodes/[^/]+/storage/([^/]+)/content")
 def _content(st, m, q, b):
+    if m.group(1) == "nosuchstore":  # like archmoxd for an unknown storage
+        raise nf("storage")
     pre = m.group(1) + ":" + q.get("content", "")
     return [{"volid": v, "content": q.get("content")} for v in st.volumes if v.startswith(pre)]
 

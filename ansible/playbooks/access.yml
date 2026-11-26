@@ -2,41 +2,48 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) archmox contributors
 #
-# Users, groups, ACLs and an API token.
+# Users, groups, ACLs and an API token. Names are variables (override with
+# -e @file, see ansible/tests/e2e/throwaway.yml).
 - name: Access control
   hosts: archmox_primary
   become: true
+  vars:
+    operators_group: operators
+    operator_users: [alice@pam, bob@example.com@tailscale]
+    operator_storage: local
+    token_user: alice@pam
+    token_id: automation
   tasks:
     - name: Group of operators
       archmox.platform.archmox_apply:
         resources:
-          groups: [{groupid: operators, comment: VM operators}]
+          groups: [{groupid: "{{ operators_group }}", comment: VM operators}]
 
     - name: Users
       archmox.platform.archmox_user:
         userid: "{{ item }}"
         enable: true
-        groups: [operators]
-      loop: [alice@pam, bob@example.com@tailscale]
+        groups: ["{{ operators_group }}"]
+      loop: "{{ operator_users }}"
 
     - name: Operators may use every VM and container
       archmox.platform.archmox_acl:
         path: /vms
         type: group
-        ugid: operators
+        ugid: "{{ operators_group }}"
         roleid: VMUser
 
-    - name: Operators may allocate disks on local
+    - name: Operators may allocate disks on the storage
       archmox.platform.archmox_acl:
-        path: /storage/local
+        path: "/storage/{{ operator_storage }}"
         type: group
-        ugid: operators
+        ugid: "{{ operators_group }}"
         roleid: DatastoreUser
 
     - name: Token for automation
       archmox.platform.archmox_token:
-        userid: alice@pam
-        tokenid: automation
+        userid: "{{ token_user }}"
+        tokenid: "{{ token_id }}"
         comment: created by Ansible
       register: tok
       no_log: true

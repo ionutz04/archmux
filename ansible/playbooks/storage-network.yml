@@ -4,41 +4,44 @@
 #
 # Storages and a host-only network. Never enslaves a physical NIC: on a
 # workstation bridging the uplink can cut your connection. Check mode first.
-- name: Storage and networks
+# The objects are variables (override with -e @file, see
+# ansible/tests/e2e/throwaway.yml).
+- name: Storages and networks
   hosts: archmox_primary
   become: true
+  vars:
+    storages:
+      # Directory storage (nodatacow is automatic on btrfs)
+      - {storage: local, type: dir, path: /var/lib/archmox/storage/local,
+         content: [images, rootdir, iso, vztmpl, backup, snippets, import]}
+      # Existing libvirt image directory: keep copy-on-write files untouched
+      - {storage: libvirt-images, type: dir, path: /var/lib/libvirt/images, content: [images, iso], nocow: false}
+    networks:
+      # Isolated libvirt network for a lab
+      - {id: lab, type: libvirt, autostart: true,
+         libvirt: {forward: isolated, bridge: virbr-lab, cidr: 192.168.150.1/24, dhcp_range: [192.168.150.10, 192.168.150.200]}}
+      # Host-only bridge without physical ports; apply: true applies pending
+      # changes with auto-revert, then confirms
+      - {id: vmbr1, type: bridge, autostart: true, method: static, cidr: 10.10.10.1/24, apply: true}
   tasks:
-    - name: Directory storage (nodatacow is automatic on btrfs)
+    - name: Storages
       archmox.platform.archmox_storage:
-        storage: local
-        type: dir
-        path: /var/lib/archmox/storage/local
-        content: [images, rootdir, iso, vztmpl, backup, snippets, import]
+        storage: "{{ item.storage }}"
+        type: "{{ item.type }}"
+        path: "{{ item.path | default(omit) }}"
+        content: "{{ item.content | default(omit) }}"
+        nocow: "{{ item.nocow | default(omit) }}"
+      loop: "{{ storages }}"
+      loop_control: {label: "{{ item.storage }}"}
 
-    - name: Existing libvirt image directory, keep copy-on-write files untouched
-      archmox.platform.archmox_storage:
-        storage: libvirt-images
-        type: dir
-        path: /var/lib/libvirt/images
-        content: [images, iso]
-        nocow: false
-
-    - name: Isolated libvirt network for a lab
+    - name: Networks
       archmox.platform.archmox_network:
-        id: lab
-        type: libvirt
-        autostart: true
-        libvirt:
-          forward: isolated
-          bridge: virbr-lab
-          cidr: 192.168.150.1/24
-          dhcp_range: [192.168.150.10, 192.168.150.200]
-
-    - name: Host-only bridge without physical ports
-      archmox.platform.archmox_network:
-        id: vmbr1
-        type: bridge
-        autostart: true
-        method: static
-        cidr: 10.10.10.1/24
-        apply: true          # applies pending changes with auto-revert, then confirms
+        id: "{{ item.id }}"
+        type: "{{ item.type }}"
+        autostart: "{{ item.autostart | default(omit) }}"
+        method: "{{ item.method | default(omit) }}"
+        cidr: "{{ item.cidr | default(omit) }}"
+        libvirt: "{{ item.libvirt | default(omit) }}"
+        apply: "{{ item.apply | default(omit) }}"
+      loop: "{{ networks }}"
+      loop_control: {label: "{{ item.id }}"}
