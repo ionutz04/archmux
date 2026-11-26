@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package backup: vzdump-like backups of VMs/CTs, scheduled jobs,
 // retention, restore. Serves /nodes/{node}/vzdump, /cluster/backup,
 // /nodes/{node}/qemu/{vmid}/restore. Owned by WP-backup (milestone M7).

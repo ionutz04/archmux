@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package container is the consumer contract for the LXC layer (used by
 // backup and the console proxy). Implemented by internal/ct (WP-ct) by
 // driving the lxc-* tools (lxc-start, lxc-stop, lxc-attach, lxc-info,

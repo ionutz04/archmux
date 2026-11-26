@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package store defines the replicated configuration store: a versioned
 // document KV (think pmxcfs /etc/pve, but typed JSON documents).
 //

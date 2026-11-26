@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package ct is the LXC layer: API handlers for /nodes/{node}/lxc/...,
 // lxc config generation, lifecycle via lxc-* tools, templates, rootfs and
 // mount points on archmox storages, console/exec. Owned by WP-ct.

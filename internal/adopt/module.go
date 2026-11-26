@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package adopt takes over existing libvirt domains and networks in place
 // (no disk copy, no restart): XML backup, model import, metadata tagging,
 // storage/network mapping. Serves /nodes/{node}/adopt/... Owned by WP-migrate.

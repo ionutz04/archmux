@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package proxy is archmox-proxy, the unprivileged front end (user
 // "archmox", no network access: RestrictAddressFamilies=AF_UNIX). Owned by WP-core.
 //

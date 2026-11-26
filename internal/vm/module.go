@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package vm is the QEMU/KVM layer: API handlers for /nodes/{node}/qemu/...,
 // libvirt XML generation/merge, lifecycle, hotplug/pending changes,
 // snapshots, clones, cloud-init, VNC/serial console proxying.

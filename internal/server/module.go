@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package server hosts the privileged daemon's HTTP API on the unix socket
 // and the cluster port. Owned by WP-core.
 //

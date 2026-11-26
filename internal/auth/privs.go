@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 package auth
 
 // Priv is a privilege name. Modeled on Proxmox VE's privilege set; ACL

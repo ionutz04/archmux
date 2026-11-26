@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package hypervisor is the consumer contract for the VM layer: what the
 // adoption (WP-migrate) and backup (WP-backup) modules may call. The
 // implementation lives in internal/vm (WP-vm) on top of go-libvirt, with a

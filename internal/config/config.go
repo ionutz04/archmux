@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package config defines the schema of /etc/archmox/archmox.yaml.
 //
 // CONTRACT: the yaml keys are documented in docs/ARCHITECTURE.md §6 and used

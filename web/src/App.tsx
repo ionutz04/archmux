@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 import { useEffect, useState } from "react";
 import { api } from "./api/client";
 

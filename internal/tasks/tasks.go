@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package tasks runs long operations asynchronously with a UPID, a
 // persistent log and abort support. Owned by WP-core.
 //

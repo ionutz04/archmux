@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package apply is the declarative reconciliation engine behind
 // POST /api/v1/apply, `archmox apply -f`, the `resources:` section of
 // archmox.yaml and the Ansible modules. Engine owned by WP-core; each

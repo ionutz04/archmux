@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package cli is the `archmox` command framework and API client. Owned by WP-core.
 //
 // The CLI is a pure API client: on the node it talks to the daemon socket

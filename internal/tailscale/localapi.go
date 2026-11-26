@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package tailscale is a minimal client for tailscaled's LocalAPI over its
 // unix socket (/run/tailscale/tailscaled.sock). Owned by WP-cluster.
 //

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Minimal API client. Contract: ../../api/openapi.yaml (run `npm run gen:api` for types).
 // Unsafe methods carry X-Requested-With (Tailscale auth) and the CSRF token (ticket auth).
 let csrfToken: string | undefined;

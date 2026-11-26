@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) archmox contributors
+
 // Package access implements authentication (peercred, Tailscale headers,
 // PAM/local tickets, API tokens, cluster-forwarded principals), RBAC
 // evaluation and the /access API. Owned by WP-auth.
