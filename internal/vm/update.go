@@ -537,6 +537,11 @@ func (m *Module) hotplug(ctx context.Context, cur, desired *api.VMConfig, key st
 			if err != nil {
 				return err
 			}
+			if !src.Block {
+				if err := m.access.grant(ctx, []string{src.Path}, slogLogger{m.log}); err != nil {
+					return err
+				}
+			}
 			n, err := buildDisk(dev, bus, nw, src)
 			if err != nil {
 				return err
@@ -546,6 +551,11 @@ func (m *Module) hotplug(ctx context.Context, cur, desired *api.VMConfig, key st
 			src, err := env.resolveDisk(nw)
 			if err != nil {
 				return err
+			}
+			if !src.Block {
+				if err := m.access.grant(ctx, []string{src.Path}, slogLogger{m.log}); err != nil {
+					return err
+				}
 			}
 			n, err := buildDisk(dev, bus, nw, src)
 			if err != nil {

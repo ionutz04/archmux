@@ -108,6 +108,10 @@ func (m *Module) start(ctx context.Context, cfg *api.VMConfig, log tasks.Logger)
 	if _, err := m.define(ctx, cfg); err != nil {
 		return err
 	}
+	// QEMU runs unprivileged and must reach the images (storage "local" is under 0700 /var/lib/archmox).
+	if err := m.access.grant(ctx, diskPaths(cfg, m.env()), log); err != nil {
+		return err
+	}
 	l, d, err := m.lv.domain(ctx, cfg.Libvirt.DomainName)
 	if err != nil {
 		return err
