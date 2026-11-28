@@ -50,6 +50,7 @@ type Module struct {
 	Network network.Resolver
 	Cluster cluster.Service
 	driver  *driver
+	access  *qemuAccess
 
 	deps    *server.Deps
 	log     *slog.Logger
@@ -73,6 +74,7 @@ type cpuSample struct {
 func NewModule(st storage.Manager, nw network.Resolver, cl cluster.Service) *Module {
 	m := &Module{NopModule: server.NopModule{ModName: "vm"}, Storage: st, Network: nw, Cluster: cl, cpuSamples: map[api.VMID]cpuSample{}}
 	m.driver = &driver{m: m}
+	m.access = newQEMUAccess()
 	return m
 }
 
